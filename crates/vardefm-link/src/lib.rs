@@ -557,11 +557,6 @@ impl Link {
         }
     }
 
-    /// How long a busy channel may hold back a burst we want to start before we give up.
-    /// The configured value, but at least the peer's longest burst plus two of the
-    /// called station's longest retry waits, a floor chosen to cover the channel staying
-    /// busy from our burst's repeats through the peer's answer and its repeats before we
-    /// decode the answer. `f64::INFINITY` turns the drop off.
     /// How long an abort may last from the ABORT: the busy timeout for its route, but at
     /// least the longest an unanswered abort takes on a clear channel: the rest of our
     /// longest burst and its answer wait, then `MAX_DISC_TRIES` Discs, each after a
@@ -577,6 +572,11 @@ impl Link {
         self.busy_timeout_s(hops).max(clear)
     }
 
+    /// How long a busy channel may hold back a burst we want to start before we give up.
+    /// The configured value, but at least the peer's longest burst plus two of the
+    /// called station's longest retry waits, a floor chosen to cover the channel staying
+    /// busy from our burst's repeats through the peer's answer and its repeats before we
+    /// decode the answer. `f64::INFINITY` turns the drop off.
     fn busy_timeout_s(&self, hops: u8) -> f64 {
         self.cfg.busy_timeout_s.max(self.max_burst_s + 2.0 * self.retry_wait(hops, false, 0.0))
     }
