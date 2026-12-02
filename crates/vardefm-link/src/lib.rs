@@ -117,8 +117,8 @@ pub struct LinkConfig {
     /// unless the channel stays busy for this long again. An aborted session ends at the
     /// latest this long after the ABORT (as raised to the route's floor, or the floor
     /// itself if this is infinite), or after the longest an unanswered abort takes on a
-    /// clear channel if that is longer. It gets
-    /// the parting Disc only if none of its Discs went out, and no CONNECT was waiting.
+    /// clear channel if that is longer. It gets the parting Disc only if none of its
+    /// Discs went out, and no CONNECT was waiting.
     ///
     /// The link raises a smaller value to a floor chosen to cover an exchange with the
     /// peer through the session's digipeaters (the longest burst plus two of the called
@@ -598,9 +598,9 @@ impl Link {
     // ------------------------------------------------------------ host commands
 
     /// Start a connection, through the digipeaters `via` (in order, at most two).
-    /// Fails if the link is not idle. While an aborted session's Disc is being repeated,
-    /// the attempt waits until that ends (accepted, not started); a second CONNECT
-    /// meanwhile fails.
+    /// Fails during a session or a connect attempt. While an aborted session's Disc is
+    /// being repeated, the attempt waits until that ends (accepted, not started); a
+    /// second CONNECT meanwhile fails.
     #[allow(clippy::result_unit_err)]
     pub fn connect(&mut self, now: f64, mycall: &str, target: &str, via: &[String]) -> Result<(), ()> {
         if via.len() > MAX_DIGIS {

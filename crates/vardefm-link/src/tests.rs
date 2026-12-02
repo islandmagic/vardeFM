@@ -2016,8 +2016,10 @@ fn abort_just_after_our_burst_whose_answer_is_lost_sends_the_disc_on_a_clear_cha
 /// A busy channel, or a peer that cannot hear us and keeps resending, lengthens the
 /// waits, but the abort ends at its deadline from the ABORT at the latest: the route's
 /// busy timeout (the larger of `busy_timeout_s`, 60 s by default, and a floor for the
-/// route, which is below 60 s direct (6.8 s) and through one digipeater (47.3 s), but
-/// 78.3 s through two), or the longest case above if that is longer.
+/// route, which is 6.8 s direct, 47.3 s through one digipeater and 78.3 s through two;
+/// the floor alone if `busy_timeout_s` is infinite), or the clear-channel case if that
+/// is longer. With the defaults it is longer through two digipeaters: about 84.7 s for
+/// the caller and 96.8 s for the called station.
 #[test]
 fn connect_right_after_abort_waits_for_the_disc_exchange() {
     let mut net = quiet_session(205, &[]);
