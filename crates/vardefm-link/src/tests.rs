@@ -2066,6 +2066,29 @@ fn abort_drops_a_connect_waiting_for_the_disc_repeats() {
     assert_eq!(sent_by(&net, A, Kind::Disc, t0).len(), 4, "the Disc repeats were cut short");
 }
 
+/// As above, with DISCONNECT: it drops the CONNECT waiting for the Disc repeats, with
+/// DISCONNECTED, and the repeats go on. A second DISCONNECT, with nothing waiting,
+/// changes nothing.
+#[test]
+fn disconnect_drops_a_connect_waiting_for_the_disc_repeats() {
+    let mut net = quiet_session(342, &[]);
+    let b = net.b();
+    net.nodes[b].dead = true;
+    let t0 = net.now;
+    net.nodes[A].node.link.abort(t0);
+    net.nodes[A].node.link.connect(t0, "LA1AAA", "LA2BBB-1", &[]).expect("CONNECT accepted after ABORT");
+    // After the first Disc, while A waits for its DiscAck.
+    net.run_until(30.0, |n| n.now >= t0 + 1.5);
+    assert!(matches!(net.nodes[A].node.link.state, State::Aborting(_)), "the abort ended before the DISCONNECT");
+    net.nodes[A].node.link.disconnect(net.now);
+    net.nodes[A].node.link.disconnect(net.now);
+    net.run_until(60.0, |n| n.now >= t0 + 40.0);
+    let reqs = sent_by(&net, A, Kind::ConnectReq, t0);
+    assert!(reqs.is_empty(), "the CONNECT went out after DISCONNECT: ConnectReqs at {reqs:.2?}");
+    assert_eq!(disconnects(&net, A), 2, "one DISCONNECTED for the session, one for the dropped CONNECT");
+    assert_eq!(sent_by(&net, A, Kind::Disc, t0).len(), 4, "the Disc repeats were cut short");
+}
+
 /// An ABORT whose Disc is never answered (B switched off) sends 4 Discs, spaced as
 /// DISCONNECT's are: each waits `response_wait` for a DiscAck, then up to
 /// RETRY_BACKOFF_S more. Then A sends nothing more, and its host hears DISCONNECTED
