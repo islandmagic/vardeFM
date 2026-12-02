@@ -2144,6 +2144,95 @@ fn a_jammed_channel_ends_the_abort_and_its_disc_follows_the_carrier() {
     assert_eq!((disconnects(&net, A), disconnects(&net, b)), (1, 1));
 }
 
+/// A session through `digis` with `busy_timeout_s` infinite (the drop turned off), and
+/// the deadline an ABORT of it would get with `busy_timeout_s` 0 instead: the route's
+/// floor, or the clear-channel case if that is longer.
+fn session_with_the_busy_timeout_off(seed: u32, digis: &[&str]) -> (Net, Route, f64) {
+    let cfg = LinkConfig { busy_timeout_s: f64::INFINITY, ..LinkConfig::default() };
+    let mut net = quiet_session_with(seed, digis, cfg);
+    let link = &mut net.nodes[A].node.link;
+    let State::Connected(s) = &link.state else { panic!("A is not connected") };
+    let route = s.route.clone();
+    link.cfg.busy_timeout_s = 0.0;
+    let deadline = link.abort_s(&route);
+    link.cfg.busy_timeout_s = f64::INFINITY;
+    (net, route, deadline)
+}
+
+/// With the busy timeout turned off, an abort still has a finite deadline: the one
+/// `busy_timeout_s` 0 gives, for every route.
+#[test]
+fn the_abort_deadline_is_finite_with_the_busy_timeout_off() {
+    for digis in [&[][..], &["LA3DDD"], &["LA3DDD", "LA3EEE"]] {
+        let (net, route, deadline) = session_with_the_busy_timeout_off(350, digis);
+        let got = net.nodes[A].node.link.abort_s(&route);
+        assert!(got.is_finite() && got == deadline, "via {digis:?}: abort deadline {got:.1} s, not {deadline:.1} s");
+    }
+}
+
+/// With the busy timeout turned off, ABORT on a jammed channel still ends, at the
+/// deadline `busy_timeout_s` 0 gives, and the CONNECT waiting for it starts then. No
+/// Disc goes into the carrier, and the parting Disc is dropped as the CONNECT starts.
+#[test]
+fn with_the_busy_timeout_off_a_jammed_abort_ends_and_the_waiting_connect_starts() {
+    let (mut net, _, deadline) = session_with_the_busy_timeout_off(351, &[]);
+    let b = net.b();
+    let t0 = net.now;
+    let end = t0 + deadline + 60.0;
+    // B's carrier, from just before the ABORT: A hears the channel busy, B hears nothing.
+    net.history.push((b, t0 - 0.2, end));
+    net.nodes[A].node.link.abort(t0);
+    net.nodes[A].node.link.connect(t0, "LA1AAA", "LA2BBB-1", &[]).expect("CONNECT accepted after ABORT");
+    net.run_until(200.0, |n| n.now >= t0 + deadline - 1.0);
+    assert!(matches!(net.nodes[A].node.link.state, State::Aborting(_)), "the abort ended before its deadline");
+    net.run_until(200.0, |n| n.now >= t0 + deadline + 1.0);
+    assert!(
+        matches!(net.nodes[A].node.link.state, State::Connecting { .. }),
+        "the waiting CONNECT did not start at the abort's deadline ({deadline:.1} s after the ABORT)"
+    );
+    net.run_until(200.0, |n| n.now >= end - 1.0);
+    let discs = sent_by(&net, A, Kind::Disc, t0);
+    assert!(discs.is_empty(), "A's Discs at {discs:.2?}, carrier until {end:.2}");
+    assert_eq!(disconnects(&net, A), 1);
+}
+
+/// With the busy timeout turned off, a jammed abort with no CONNECT waiting ends at its
+/// deadline, and its parting Disc follows a carrier that ends within that deadline
+/// again: once, and B closes on it.
+#[test]
+fn with_the_busy_timeout_off_the_parting_disc_follows_a_short_carrier() {
+    let (mut net, _, deadline) = session_with_the_busy_timeout_off(352, &[]);
+    let b = net.b();
+    let t0 = net.now;
+    let end = t0 + deadline + 5.0;
+    net.history.push((b, t0 - 0.2, end));
+    net.nodes[A].node.link.abort(t0);
+    net.run_until(200.0, |n| n.now >= t0 + deadline + 1.0);
+    assert!(matches!(net.nodes[A].node.link.state, State::Idle), "the abort did not end at its deadline");
+    net.run_until(200.0, |n| n.now >= end + 30.0);
+    let discs = sent_by(&net, A, Kind::Disc, t0);
+    assert!(discs.len() == 1 && discs[0].0 >= end, "A's Discs at {discs:.2?}, carrier until {end:.2}");
+    assert_eq!((disconnects(&net, A), disconnects(&net, b)), (1, 1));
+}
+
+/// As above, but the carrier outlasts the parting Disc's window (the abort's deadline
+/// again): the Disc is dropped, not sent whenever the channel next goes quiet, where it
+/// could end a later session that got the same id.
+#[test]
+fn with_the_busy_timeout_off_the_parting_disc_expires() {
+    let (mut net, _, deadline) = session_with_the_busy_timeout_off(353, &[]);
+    let b = net.b();
+    let t0 = net.now;
+    let end = t0 + 2.0 * deadline + 5.0;
+    net.history.push((b, t0 - 0.2, end));
+    net.nodes[A].node.link.abort(t0);
+    net.run_until(300.0, |n| n.now >= end + 30.0);
+    let discs = sent_by(&net, A, Kind::Disc, t0);
+    assert!(discs.is_empty(), "A's Discs at {discs:.2?}, carrier until {end:.2}");
+    assert!(matches!(net.nodes[A].node.link.state, State::Idle));
+    assert_eq!(disconnects(&net, A), 1);
+}
+
 /// While its Disc is being repeated, A does not take another station's ConnectReq, as it
 /// would not while connected: the repeats go on, and no session starts.
 #[test]

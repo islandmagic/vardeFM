@@ -298,10 +298,13 @@ and checked by the `fer_gate` test. That file is the reference; roughly, the poi
   The abort has a deadline, counted from the ABORT, whatever is sent or heard
   meanwhile. It is the route's busy timeout or the longest an unanswered abort takes on
   a clear channel, whichever is longer. With the default `busy_timeout_s` of 60 s that
-  is 60 s direct and through one digipeater, and 85 s through two. If a busy channel
-  held back every `Disc` until the deadline, one `Disc` goes once the channel is quiet,
-  as for a session the busy timeout drops. If a CONNECT was waiting, it starts at the
-  deadline instead, and no `Disc` is sent.
+  is 60 s direct and through one digipeater, and 85 s through two. If `busy_timeout_s`
+  is infinite, the route's floor takes its place, so an abort still ends. If a busy
+  channel held back every `Disc` until the deadline, one `Disc` goes once the channel is
+  quiet, as for a session the busy timeout drops. It is dropped if the channel stays
+  busy for the busy timeout again (with `busy_timeout_s` infinite, for the deadline
+  again). If a CONNECT was waiting, it starts at the deadline instead, and no `Disc` is
+  sent.
 
   A called station that aborts before its `ConnectAck` has gone out sends no `Disc`,
   because the caller has never heard it. After the ABORT it ignores the caller's

@@ -115,14 +115,18 @@ pub struct LinkConfig {
     /// dead session, or a connect attempt, open forever. A dropped session's Disc goes
     /// out once the channel is quiet, in case the peer is there but we cannot decode it,
     /// unless the channel stays busy for this long again. An aborted session ends at the
-    /// latest this long after the ABORT (as raised to the route's floor), or after the
-    /// longest an unanswered abort takes on a clear channel if that is longer. It gets
+    /// latest this long after the ABORT (as raised to the route's floor, or the floor
+    /// itself if this is infinite), or after the longest an unanswered abort takes on a
+    /// clear channel if that is longer. It gets
     /// the parting Disc only if none of its Discs went out, and no CONNECT was waiting.
     ///
     /// The link raises a smaller value to a floor chosen to cover an exchange with the
     /// peer through the session's digipeaters (the longest burst plus two of the called
     /// station's longest retry waits), so that the peer's own bursts and their repeats do
-    /// not trigger it; 0 means "use the floor". `f64::INFINITY` turns the drop off.
+    /// not trigger it; 0 means "use the floor". `f64::INFINITY` turns the drop off for a
+    /// session or a connect attempt, but not for an aborted session: its deadline is then
+    /// the floor, or the clear-channel case if that is longer, and a parting Disc held
+    /// back that long is dropped if the channel stays busy that long again.
     /// [`Link::new`] panics on a negative or NaN value.
     pub busy_timeout_s: f64,
 }
@@ -557,7 +561,9 @@ impl Link {
         }
     }
 
-    /// How long an abort may last from the ABORT: the busy timeout for its route, but at
+    /// How long an abort may last from the ABORT. It is the busy timeout for its route,
+    /// or the route's floor if the busy timeout is turned off (the host already has its
+    /// DISCONNECTED, so only our Disc is left, and that must not wait forever). It is at
     /// least the longest an unanswered abort takes on a clear channel: the rest of our
     /// longest burst and its answer wait, then `MAX_DISC_TRIES` Discs, each after a
     /// backoff and followed by its wait for a DiscAck.
@@ -569,16 +575,24 @@ impl Link {
         let backoff = RETRY_BACKOFF_S * Self::retry_spread(hops);
         let clear =
             self.max_burst_s + answer + MAX_DISC_TRIES as f64 * (backoff + disc + self.response_wait(hops, disc));
-        self.busy_timeout_s(hops).max(clear)
+        let busy = self.busy_timeout_s(hops);
+        let busy = if busy.is_finite() { busy } else { self.busy_floor_s(hops) };
+        busy.max(clear)
     }
 
-    /// How long a busy channel may hold back a burst we want to start before we give up.
-    /// The configured value, but at least the peer's longest burst plus two of the
-    /// called station's longest retry waits, a floor chosen to cover the channel staying
-    /// busy from our burst's repeats through the peer's answer and its repeats before we
-    /// decode the answer. `f64::INFINITY` turns the drop off.
+    /// How long a busy channel may hold back a burst we want to start before we give up:
+    /// the configured value, but at least `busy_floor_s`. `f64::INFINITY` turns the drop
+    /// off.
     fn busy_timeout_s(&self, hops: u8) -> f64 {
-        self.cfg.busy_timeout_s.max(self.max_burst_s + 2.0 * self.retry_wait(hops, false, 0.0))
+        self.cfg.busy_timeout_s.max(self.busy_floor_s(hops))
+    }
+
+    /// The least busy timeout through `hops` digipeaters: the peer's longest burst plus
+    /// two of the called station's longest retry waits, a floor chosen to cover the
+    /// channel staying busy from our burst's repeats through the peer's answer and its
+    /// repeats before we decode the answer.
+    fn busy_floor_s(&self, hops: u8) -> f64 {
+        self.max_burst_s + 2.0 * self.retry_wait(hops, false, 0.0)
     }
 
     // ------------------------------------------------------------ host commands
@@ -1065,8 +1079,14 @@ impl Link {
             // Tell the peer, in case it is there but we cannot decode it under the carrier.
             // An aborted session gets that Disc only if none of its own has gone out. A
             // CONNECT that waited for the abort starts now, and that drops it (as any new
-            // session does).
-            self.parting = self.disc_burst().map(|b| (now + busy_timeout, b));
+            // session does). The Disc is too late after the busy timeout, or, if that is
+            // turned off, after the abort's own deadline again: either way, not so late
+            // that it could end a later session that got the same id.
+            let window = match &self.state {
+                State::Aborting(s) if !busy_timeout.is_finite() => self.abort_s(&s.route),
+                _ => busy_timeout,
+            };
+            self.parting = self.disc_burst().map(|b| (now + window, b));
             self.close(now);
             return None;
         }
