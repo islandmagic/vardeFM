@@ -440,12 +440,12 @@ impl Link {
         matches!(self.state, State::Connected(_))
     }
 
-    /// The host's view: no session and no connect attempt. True while an aborted
-    /// session's Disc is still being repeated (`State::Aborting`), since the host has
-    /// been told DISCONNECTED, unless a CONNECT waits for it to end. Code that decides
-    /// whether to transmit or start something must also check for `State::Aborting`.
+    /// No session, no connect attempt, and nothing left to send. False while an aborted
+    /// session's Disc is still to be sent or repeated, though the host has already had
+    /// its DISCONNECTED ([`LinkEvent::Disconnected`]), and while a CONNECT waits for that
+    /// to end.
     pub fn is_idle(&self) -> bool {
-        matches!(self.state, State::Idle | State::Aborting(_)) && self.queued_connect.is_none()
+        matches!(self.state, State::Idle)
     }
 
     pub fn last_tx(&self) -> &TxInfo {
@@ -1043,7 +1043,7 @@ impl Link {
     /// Called regularly while not transmitting. Returns a burst to transmit now.
     pub(crate) fn poll(&mut self, now: f64, busy: bool) -> Option<Burst> {
         // A new session, or a Disc too late to send, drops the parting Disc.
-        if !matches!(self.state, State::Idle) || self.parting.as_ref().is_some_and(|&(until, _)| now > until) {
+        if !self.is_idle() || self.parting.as_ref().is_some_and(|&(until, _)| now > until) {
             self.parting = None;
         }
         let quiet_parting = || if busy { None } else { self.parting.take().map(|(_, b)| b) };

@@ -358,7 +358,7 @@ fn abort_tells_the_peer() {
     net.nodes[0].node.link.connect(0.0, "LA1AAA", "LA2BBB-1", &[]).unwrap();
     net.run_until(60.0, |n| n.nodes[0].node.link.is_connected() && n.nodes[1].node.link.is_connected());
     net.nodes[0].node.link.abort(net.now);
-    assert!(net.nodes[0].node.link.is_idle());
+    assert!(net.nodes[0].node.link.events.contains(&LinkEvent::Disconnected), "no DISCONNECTED at the ABORT");
     let t = net.run_until(10.0, |n| n.nodes[1].node.link.is_idle());
     assert!(t < 5.0);
 }
@@ -1003,7 +1003,7 @@ fn abort_reaches_the_peer_through_a_digipeater() {
     let quiet = net.now + 20.0;
     net.run_until(30.0, |n| n.now >= quiet);
     net.nodes[A].node.link.abort(net.now);
-    assert!(net.nodes[A].node.link.is_idle());
+    assert!(net.nodes[A].node.link.events.contains(&LinkEvent::Disconnected), "no DISCONNECTED at the ABORT");
     // One Disc, repeated once: well before B would miss A by itself.
     let t = net.run_until(30.0, |n| n.nodes[n.b()].node.link.is_idle());
     assert!(t < 5.0, "took {t} s");
@@ -2115,6 +2115,29 @@ fn an_unanswered_abort_disc_is_sent_four_times() {
     let by_disconnect = unanswered_bursts(&[], 207, A, Kind::Disc, |l, t| l.disconnect(t));
     assert_eq!(by_disconnect.len(), discs.len(), "DISCONNECT's Discs at {by_disconnect:.2?}");
     assert!(!net.sent.iter().any(|s| s.0 == A && s.1 > discs[3].1), "A sent after its last Disc");
+    assert_eq!(disconnects(&net, A), 1);
+}
+
+/// `is_idle` means nothing in progress and nothing left to send. After ABORT the host
+/// hears DISCONNECTED at once, but the link is not idle while its Disc is still to be
+/// sent or repeated. It is idle once the Disc exchange ends (here, after all 4 Discs
+/// went unanswered).
+#[test]
+fn is_idle_only_once_the_abort_disc_exchange_ends() {
+    let mut net = quiet_session(343, &[]);
+    let b = net.b();
+    net.nodes[b].dead = true;
+    let t0 = net.now;
+    net.nodes[A].node.link.abort(t0);
+    assert!(net.nodes[A].node.link.events.contains(&LinkEvent::Disconnected), "no DISCONNECTED at the ABORT");
+    assert!(!net.nodes[A].node.link.is_idle(), "idle at the ABORT, with its Disc still to be sent");
+    // After the first Disc, while A waits for its DiscAck.
+    net.run_until(30.0, |n| n.now >= t0 + 1.5);
+    assert_eq!(sent_by(&net, A, Kind::Disc, t0).len(), 1, "A's first Disc");
+    assert!(!net.nodes[A].node.link.is_idle(), "idle with its Disc repeats still to come");
+    net.run_until(60.0, |n| n.nodes[A].node.link.is_idle());
+    assert!(matches!(net.nodes[A].node.link.state, State::Idle), "is_idle() before the abort ended");
+    assert_eq!(sent_by(&net, A, Kind::Disc, t0).len(), 4, "idle before all 4 Discs went");
     assert_eq!(disconnects(&net, A), 1);
 }
 
