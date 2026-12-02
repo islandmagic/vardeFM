@@ -2626,13 +2626,13 @@ fn abort_at_the_start_of_a_long_burst_still_sends_four_discs() {
     assert_eq!(disconnects(&net, A), 1);
 }
 
-/// The refusal of an aborted call is for that call only: the same caller calling our
-/// other call sign with the same session id is a new call, and connects.
-#[test]
-fn a_call_to_our_other_call_sign_with_the_aborted_id_connects() {
-    let mut net = Net::chain(332, 0.0, &[], LinkConfig::default());
+/// B, listening as `mycalls`, takes A's direct call to LA2BBB-1 and ABORTs it while its
+/// ConnectAck is due, so A never heard B. Returns the net, the aborted session id and
+/// the time of the ABORT.
+fn aborted_call(seed: u32, mycalls: &[&str]) -> (Net, u8, f64) {
+    let mut net = Net::chain(seed, 0.0, &[], LinkConfig::default());
     let b = net.b();
-    net.nodes[b].node.link.set_mycalls(vec!["LA2BBB-1".into(), "LA2BBB-2".into()]);
+    net.nodes[b].node.link.set_mycalls(mycalls.iter().map(|c| c.to_string()).collect());
     net.nodes[A].node.link.connect(0.0, "LA1AAA", "LA2BBB-1", &[]).unwrap();
     let acking = |n: &Net| {
         matches!(&n.nodes[b].node.link.state,
@@ -2641,14 +2641,60 @@ fn a_call_to_our_other_call_sign_with_the_aborted_id_connects() {
     net.run_until(30.0, acking);
     let id = called_id(&net);
     let t0 = net.now;
+    net.nodes[b].node.link.abort(t0);
+    (net, id, t0)
+}
+
+/// Hands B's link `req` at `now`, and returns whether B took it as a new call, from
+/// `source` to `destination`.
+fn takes_call(net: &mut Net, now: f64, req: &RxBurst, source: &str, destination: &str) -> bool {
+    let b = net.b();
     let link = &mut net.nodes[b].node.link;
-    link.abort(t0);
     let ev0 = link.events.len();
-    link.on_burst(t0 + 1.0, &connect_burst(Kind::ConnectReq, id, ("LA1AAA", "LA2BBB-2"), &[], false, 0));
-    let took = link.events[ev0..]
+    link.on_burst(now, req);
+    link.events[ev0..]
         .iter()
-        .any(|e| matches!(e, LinkEvent::Connected { destination, .. } if destination == "LA2BBB-2"));
-    assert!(took, "a call to LA2BBB-2 with the aborted id {id} was refused");
+        .any(|e| matches!(e, LinkEvent::Connected { source: s, destination: d } if s == source && d == destination))
+}
+
+// The refusal of an aborted call is for that call only. Each test below changes one
+// of the things it matches (our call sign, the caller, the route) and keeps the
+// aborted session id, within the caller's call window: that is a new call, and
+// connects.
+
+#[test]
+fn a_call_to_our_other_call_sign_with_the_aborted_id_connects() {
+    let (mut net, id, t0) = aborted_call(332, &["LA2BBB-1", "LA2BBB-2"]);
+    let req = connect_burst(Kind::ConnectReq, id, ("LA1AAA", "LA2BBB-2"), &[], false, 0);
+    assert!(
+        takes_call(&mut net, t0 + 1.0, &req, "LA1AAA", "LA2BBB-2"),
+        "a call to LA2BBB-2 with the aborted id {id} was refused"
+    );
+}
+
+#[test]
+fn a_call_from_another_caller_with_the_aborted_id_connects() {
+    let (mut net, id, t0) = aborted_call(340, &["LA2BBB-1"]);
+    let req = connect_burst(Kind::ConnectReq, id, ("LA9ZZZ", "LA2BBB-1"), &[], false, 0);
+    assert!(
+        takes_call(&mut net, t0 + 1.0, &req, "LA9ZZZ", "LA2BBB-1"),
+        "LA9ZZZ's call with the aborted id {id} was refused"
+    );
+}
+
+#[test]
+fn a_call_over_another_route_with_the_aborted_id_connects() {
+    let (mut net, id, t0) = aborted_call(341, &["LA2BBB-1"]);
+    // As it arrives through one digipeater, repeated once (route field 2).
+    let req = connect_burst(Kind::ConnectReq, id, ("LA1AAA", "LA2BBB-1"), &["LA3DDD"], false, 2);
+    assert!(
+        takes_call(&mut net, t0 + 1.0, &req, "LA1AAA", "LA2BBB-1"),
+        "the aborted caller's call via LA3DDD with the aborted id {id} was refused"
+    );
+    // The same call made direct is the aborted call's retry, and is refused.
+    let mut net = aborted_call(341, &["LA2BBB-1"]).0;
+    let direct = connect_burst(Kind::ConnectReq, id, ("LA1AAA", "LA2BBB-1"), &[], false, 0);
+    assert!(!takes_call(&mut net, t0 + 1.0, &direct, "LA1AAA", "LA2BBB-1"), "the aborted call was taken again");
 }
 
 /// A busy channel holds A's data back for most of the busy timeout, then A ABORTs: the
