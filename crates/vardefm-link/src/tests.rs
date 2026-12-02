@@ -2195,13 +2195,16 @@ fn the_abort_deadline_is_finite_with_the_busy_timeout_off() {
 
 /// With the busy timeout turned off, ABORT on a jammed channel still ends, at the
 /// deadline `busy_timeout_s` 0 gives, and the CONNECT waiting for it starts then. No
-/// Disc goes into the carrier, and the parting Disc is dropped as the CONNECT starts.
+/// Disc goes into the carrier, and the parting Disc is dropped as the CONNECT starts:
+/// when the carrier ends, the ConnectReq goes out, and no Disc, then or later.
 #[test]
 fn with_the_busy_timeout_off_a_jammed_abort_ends_and_the_waiting_connect_starts() {
     let (mut net, _, deadline) = session_with_the_busy_timeout_off(351, &[]);
     let b = net.b();
     let t0 = net.now;
-    let end = t0 + deadline + 60.0;
+    // Within the parting Disc's window (the deadline again), so only the CONNECT's start
+    // can drop it.
+    let end = t0 + deadline + 5.0;
     // B's carrier, from just before the ABORT: A hears the channel busy, B hears nothing.
     net.history.push((b, t0 - 0.2, end));
     net.nodes[A].node.link.abort(t0);
@@ -2213,9 +2216,14 @@ fn with_the_busy_timeout_off_a_jammed_abort_ends_and_the_waiting_connect_starts(
         matches!(net.nodes[A].node.link.state, State::Connecting { .. }),
         "the waiting CONNECT did not start at the abort's deadline ({deadline:.1} s after the ABORT)"
     );
-    net.run_until(200.0, |n| n.now >= end - 1.0);
+    net.run_until(200.0, |n| n.now >= end + 10.0);
     let discs = sent_by(&net, A, Kind::Disc, t0);
     assert!(discs.is_empty(), "A's Discs at {discs:.2?}, carrier until {end:.2}");
+    let reqs = sent_by(&net, A, Kind::ConnectReq, t0);
+    assert!(
+        !reqs.is_empty() && reqs[0].0 >= end,
+        "A's ConnectReqs at {reqs:.2?}: none after the carrier (until {end:.2}), or one into it"
+    );
     assert_eq!(disconnects(&net, A), 1);
 }
 
