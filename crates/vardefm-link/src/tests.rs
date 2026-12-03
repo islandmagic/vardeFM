@@ -2172,7 +2172,7 @@ fn a_jammed_channel_ends_the_abort_and_its_disc_follows_the_carrier() {
 /// A session through `digis` with `busy_timeout_s` infinite (the drop turned off), and
 /// the deadline an ABORT of it would get with `busy_timeout_s` 0 instead: the route's
 /// floor, or the clear-channel case if that is longer.
-fn session_with_the_busy_timeout_off(seed: u32, digis: &[&str]) -> (Net, Route, f64) {
+fn session_with_the_busy_timeout_off(seed: u32, digis: &[&str]) -> (Net, f64) {
     let cfg = LinkConfig { busy_timeout_s: f64::INFINITY, ..LinkConfig::default() };
     let mut net = quiet_session_with(seed, digis, cfg);
     let link = &mut net.nodes[A].node.link;
@@ -2181,18 +2181,7 @@ fn session_with_the_busy_timeout_off(seed: u32, digis: &[&str]) -> (Net, Route, 
     link.cfg.busy_timeout_s = 0.0;
     let deadline = link.abort_s(&route);
     link.cfg.busy_timeout_s = f64::INFINITY;
-    (net, route, deadline)
-}
-
-/// With the busy timeout turned off, an abort still has a finite deadline: the one
-/// `busy_timeout_s` 0 gives, for every route.
-#[test]
-fn the_abort_deadline_is_finite_with_the_busy_timeout_off() {
-    for digis in [&[][..], &["LA3DDD"], &["LA3DDD", "LA3EEE"]] {
-        let (net, route, deadline) = session_with_the_busy_timeout_off(350, digis);
-        let got = net.nodes[A].node.link.abort_s(&route);
-        assert!(got.is_finite() && got == deadline, "via {digis:?}: abort deadline {got:.1} s, not {deadline:.1} s");
-    }
+    (net, deadline)
 }
 
 /// With the busy timeout turned off, ABORT on a jammed channel still ends, at the
@@ -2201,7 +2190,7 @@ fn the_abort_deadline_is_finite_with_the_busy_timeout_off() {
 /// when the carrier ends, the ConnectReq goes out, and no Disc, then or later.
 #[test]
 fn with_the_busy_timeout_off_a_jammed_abort_ends_and_the_waiting_connect_starts() {
-    let (mut net, _, deadline) = session_with_the_busy_timeout_off(351, &[]);
+    let (mut net, deadline) = session_with_the_busy_timeout_off(351, &[]);
     let b = net.b();
     let t0 = net.now;
     // Within the parting Disc's window (the deadline again), so only the CONNECT's start
@@ -2234,7 +2223,7 @@ fn with_the_busy_timeout_off_a_jammed_abort_ends_and_the_waiting_connect_starts(
 /// again: once, and B closes on it.
 #[test]
 fn with_the_busy_timeout_off_the_parting_disc_follows_a_short_carrier() {
-    let (mut net, _, deadline) = session_with_the_busy_timeout_off(352, &[]);
+    let (mut net, deadline) = session_with_the_busy_timeout_off(352, &[]);
     let b = net.b();
     let t0 = net.now;
     let end = t0 + deadline + 5.0;
@@ -2253,7 +2242,7 @@ fn with_the_busy_timeout_off_the_parting_disc_follows_a_short_carrier() {
 /// could end a later session that got the same id.
 #[test]
 fn with_the_busy_timeout_off_the_parting_disc_expires() {
-    let (mut net, _, deadline) = session_with_the_busy_timeout_off(353, &[]);
+    let (mut net, deadline) = session_with_the_busy_timeout_off(353, &[]);
     let b = net.b();
     let t0 = net.now;
     let end = t0 + 2.0 * deadline + 5.0;
@@ -2886,5 +2875,69 @@ fn the_abort_disc_goes_at_once_even_with_data_queued() {
         );
         let sent = sent_by(&net, A, Kind::Data, t0);
         assert!(sent.is_empty(), "via {digis:?}: A sent Data after the ABORT: {sent:.2?}");
+    }
+}
+
+/// An unanswered ABORT on a clear channel ends by the time PROTOCOL 3.3 and
+/// `connect_right_after_abort_waits_for_the_disc_exchange` give, from the caller and
+/// from the called station: about 7.6 s direct and 33 s through one digipeater, and
+/// 13.6 s direct with the ABORT at the start of our longest burst. Those are rounded
+/// upper bounds, so a small slowdown can stay within them. It also ends right after the
+/// 4th Disc's wait for a DiscAck (`response_wait`: `response_timeout_s` direct, plus the
+/// relay time through digipeaters), not later. The peer is switched off.
+#[test]
+fn an_unanswered_abort_ends_by_the_documented_time() {
+    let cases: [(&[&str], bool, f64); 3] = [(&[], false, 7.6), (&["LA3DDD"], false, 33.0), (&[], true, 13.6)];
+    for (seed, (digis, long, figure)) in (370..).zip(cases) {
+        for from_b in [false, true] {
+            let mut net = quiet_session(seed, digis);
+            let b = net.b();
+            let (me, peer) = if from_b { (b, A) } else { (A, b) };
+            if long {
+                net.nodes[me].node.link.send_data(&data(5000, seed));
+                net.run_until(30.0, |n| n.nodes[me].tx.is_some());
+            }
+            net.nodes[peer].dead = true;
+            let t0 = net.now;
+            net.nodes[me].node.link.abort(t0);
+            let took = net.run_until(figure + 10.0, |n| matches!(n.nodes[me].node.link.state, State::Idle));
+            let discs = sent_by(&net, me, Kind::Disc, t0);
+            let case = format!("via {digis:?}, from {}, long burst {long}", if from_b { "B" } else { "A" });
+            assert_eq!(discs.len(), 4, "{case}: Discs at {discs:.2?}");
+            assert!(
+                took <= figure + 3.0 * DT,
+                "{case}: the abort ended {took:.2} s after the ABORT, not by {figure} s"
+            );
+            let link = &net.nodes[me].node.link;
+            let disc_s = link.modem.burst_seconds(0, 0) as f64;
+            let wait = disc_s + link.response_wait(digis.len() as u8, disc_s);
+            let after = net.now - discs[3].0;
+            assert!(
+                after <= wait + 3.0 * DT,
+                "{case}: the abort ended {after:.2} s after its 4th Disc started, want {wait:.2} s: {discs:.2?}"
+            );
+        }
+    }
+}
+
+/// The abort's deadline (`abort_s`) for each route, as the docs give it, with the
+/// default busy timeout (60 s) and with it turned off: then it is still finite, the
+/// clear-channel case. Literal figures, not ones worked out from `abort_s`.
+#[test]
+fn abort_deadlines_are_as_documented() {
+    let routes: [(u8, bool); 6] = [(0, true), (0, false), (1, true), (1, false), (2, true), (2, false)];
+    let by_default = [60.0, 60.0, 60.0, 60.0, 84.7, 96.8];
+    let turned_off = [13.6, 13.6, 49.1, 55.4, 84.7, 96.8];
+    for (busy_timeout_s, want) in [(LinkConfig::default().busy_timeout_s, by_default), (f64::INFINITY, turned_off)] {
+        let net = Net::chain(371, 0.0, &[], LinkConfig { busy_timeout_s, ..LinkConfig::default() });
+        let link = &net.nodes[A].node.link;
+        for ((hops, caller), want) in routes.into_iter().zip(want) {
+            let route = Route { digis: (0..hops).map(|i| format!("LA3DD{i}")).collect(), caller };
+            let got = link.abort_s(&route);
+            assert!(
+                got.is_finite() && (got - want).abs() < 0.1,
+                "busy timeout {busy_timeout_s} s, {hops} digipeaters, caller {caller}: deadline {got:.2} s, not {want} s"
+            );
+        }
     }
 }
