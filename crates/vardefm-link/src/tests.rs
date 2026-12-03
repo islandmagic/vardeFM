@@ -2881,9 +2881,10 @@ fn the_abort_disc_goes_at_once_even_with_data_queued() {
 /// An unanswered ABORT on a clear channel ends by the time PROTOCOL 3.3 and
 /// `connect_right_after_abort_waits_for_the_disc_exchange` give, from the caller and
 /// from the called station: about 7.6 s direct and 33 s through one digipeater, and
-/// 13.6 s direct with the ABORT at the start of our longest burst. Those are rounded
-/// upper bounds, so a small slowdown can stay within them. It also ends right after the
-/// 4th Disc's wait for a DiscAck (`response_wait`: `response_timeout_s` direct, plus the
+/// 13.6 s direct with the ABORT at the start of our longest burst. Those are worst
+/// cases rounded to 0.1 s (7.6 s is 7.632 s, plus the steps before the first Disc and
+/// after the last wait), so the check allows 0.1 s over them, and a small slowdown can
+/// stay within that. It also ends right after the 4th Disc's wait for a DiscAck (`response_wait`: `response_timeout_s` direct, plus the
 /// relay time through digipeaters), not later. The peer is switched off.
 #[test]
 fn an_unanswered_abort_ends_by_the_documented_time() {
@@ -2904,10 +2905,7 @@ fn an_unanswered_abort_ends_by_the_documented_time() {
             let discs = sent_by(&net, me, Kind::Disc, t0);
             let case = format!("via {digis:?}, from {}, long burst {long}", if from_b { "B" } else { "A" });
             assert_eq!(discs.len(), 4, "{case}: Discs at {discs:.2?}");
-            assert!(
-                took <= figure + 3.0 * DT,
-                "{case}: the abort ended {took:.2} s after the ABORT, not by {figure} s"
-            );
+            assert!(took <= figure + 0.1, "{case}: the abort ended {took:.2} s after the ABORT, not by {figure} s");
             let link = &net.nodes[me].node.link;
             let disc_s = link.modem.burst_seconds(0, 0) as f64;
             let wait = disc_s + link.response_wait(digis.len() as u8, disc_s);
@@ -2920,9 +2918,11 @@ fn an_unanswered_abort_ends_by_the_documented_time() {
     }
 }
 
-/// The abort's deadline (`abort_s`) for each route, as the docs give it, with the
-/// default busy timeout (60 s) and with it turned off: then it is still finite, the
-/// clear-channel case. Literal figures, not ones worked out from `abort_s`.
+/// The abort's deadline (`abort_s`) for each route, with the default busy timeout
+/// (60 s) and with it turned off: then it is still finite, the clear-channel case.
+/// Literal figures, not ones worked out from `abort_s`: those PROTOCOL 3.3 and
+/// `connect_right_after_abort_waits_for_the_disc_exchange` give (60 s, 84.7 s, 96.8 s,
+/// and 13.6 s as the longest direct abort), and the rest as stated in PR #80.
 #[test]
 fn abort_deadlines_are_as_documented() {
     let routes: [(u8, bool); 6] = [(0, true), (0, false), (1, true), (1, false), (2, true), (2, false)];
@@ -2980,8 +2980,9 @@ fn an_aborted_call_stays_refused_after_another_session_ends() {
     net.nodes[A].dead = true;
     let other = id % 255 + 1;
     let call = connect_burst(Kind::ConnectReq, other, ("LA9ZZZ", "LA2BBB-1"), &[], false, 0);
-    assert!(takes_call(&mut net, t0 + 1.0, &call, "LA9ZZZ", "LA2BBB-1"), "LA9ZZZ's call was refused");
     net.run_until(10.0, |n| n.now >= t0 + 1.0);
+    let now = net.now;
+    assert!(takes_call(&mut net, now, &call, "LA9ZZZ", "LA2BBB-1"), "LA9ZZZ's call was refused");
     let disc = Header { kind: Kind::Disc, session: other, ..Header::default() };
     let disc = RxBurst { header: disc, payload: Vec::new(), snr_db: 30.0, end_sample: 0, level: Default::default() };
     net.nodes[b].node.link.on_burst(net.now, &disc);
