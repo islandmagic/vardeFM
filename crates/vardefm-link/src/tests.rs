@@ -2713,9 +2713,10 @@ fn the_abort_disc_carries_an_empty_bitmap() {
 
 // ------------------------------------------------------------ ABORT: third review
 
-/// With the smallest busy timeout (0: the route's floor, about 6.8 s direct, less than
-/// the 7.6 s four unanswered Discs take), an ABORT on a clear channel still sends all
-/// 4 Discs: the abort's deadline is at least the time they need. B is switched off.
+/// With the smallest busy timeout (0: the route's floor, about 6.8 s direct), an ABORT
+/// on a clear channel still sends all 4 Discs, and the abort then ends. B is switched
+/// off. The 4th Disc starts about 5.6 s after the ABORT, before the floor, so this does
+/// not show that the deadline is above the floor: the long-burst test below does.
 #[test]
 fn abort_with_the_smallest_busy_timeout_still_sends_four_discs() {
     let mut net = quiet_session_with(330, &[], LinkConfig { busy_timeout_s: 0.0, ..LinkConfig::default() });
@@ -2727,11 +2728,14 @@ fn abort_with_the_smallest_busy_timeout_still_sends_four_discs() {
     net.run_until(60.0, |n| n.now >= t0 + 40.0);
     let discs = sent_by(&net, A, Kind::Disc, t0);
     assert_eq!(discs.len(), 4, "A's Discs at {discs:.2?} (ABORT at {t0:.2}, busy timeout {floor:.2} s)");
+    assert!(matches!(net.nodes[A].node.link.state, State::Idle), "the abort did not end");
     assert_eq!(disconnects(&net, A), 1);
 }
 
 /// As above, with the ABORT just as a long data burst of ours starts: the Disc waits
-/// for the rest of it and for its answer, and the 4 Discs still all go.
+/// for the rest of it and for its answer, and the 4 Discs still all go. They run past
+/// the busy timeout (the floor), so they all go only because the abort's deadline is
+/// the clear-channel case, which is longer.
 #[test]
 fn abort_at_the_start_of_a_long_burst_still_sends_four_discs() {
     let mut net = quiet_session_with(331, &[], LinkConfig { busy_timeout_s: 0.0, ..LinkConfig::default() });
@@ -2745,6 +2749,13 @@ fn abort_at_the_start_of_a_long_burst_still_sends_four_discs() {
     net.run_until(60.0, |n| n.now >= t0 + 40.0);
     let discs = sent_by(&net, A, Kind::Disc, t0);
     assert_eq!(discs.len(), 4, "A's Discs at {discs:.2?}, after its burst {burst:.2?} (ABORT at {t0:.2})");
+    let floor = net.nodes[A].node.link.busy_timeout_s(0);
+    assert!(
+        discs[3].0 > t0 + floor,
+        "the last Disc starts {:.2} s after the ABORT, within the floor ({floor:.2} s): this no longer tests \
+         that the deadline is above the floor",
+        discs[3].0 - t0
+    );
     assert_eq!(disconnects(&net, A), 1);
 }
 
