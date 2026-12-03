@@ -300,9 +300,10 @@ and checked by the `fer_gate` test. That file is the reference; roughly, the poi
   a clear channel, whichever is longer. With the default `busy_timeout_s` of 60 s that
   is 60 s direct and through one digipeater. Through two it is about 85 s for the
   caller and 97 s for the called station, whose answer wait is longer. If
-  `busy_timeout_s` is infinite, the route's floor takes its place, so an abort still
-  ends. If a busy channel held back every `Disc` until the deadline, one `Disc` goes
-  once the channel is quiet, as for a session the busy timeout drops. It is dropped if
+  `busy_timeout_s` is infinite, an abort still ends: its deadline is then the longest
+  an unanswered abort takes on a clear channel. If a busy channel held back every
+  `Disc` until the deadline, one `Disc` goes once the channel is quiet, as for a
+  session the busy timeout drops. It is dropped if
   the channel stays busy for the busy timeout again (with `busy_timeout_s` infinite,
   for the deadline again). If a CONNECT was waiting, it starts at the deadline instead,
   and no `Disc` is sent.

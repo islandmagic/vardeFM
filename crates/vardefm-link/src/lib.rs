@@ -115,17 +115,17 @@ pub struct LinkConfig {
     /// dead session, or a connect attempt, open forever. A dropped session's Disc goes
     /// out once the channel is quiet, in case the peer is there but we cannot decode it,
     /// unless the channel stays busy for this long again. An aborted session ends at the
-    /// latest this long after the ABORT (as raised to the route's floor, or the floor
-    /// itself if this is infinite), or after the longest an unanswered abort takes on a
-    /// clear channel if that is longer. It gets the parting Disc only if none of its
-    /// Discs went out, and no CONNECT was waiting.
+    /// latest this long after the ABORT (as raised to the route's floor), or after the
+    /// longest an unanswered abort takes on a clear channel if that is longer, or if this
+    /// is infinite. It gets the parting Disc only if none of its Discs went out, and no
+    /// CONNECT was waiting.
     ///
     /// The link raises a smaller value to a floor chosen to cover an exchange with the
     /// peer through the session's digipeaters (the longest burst plus two of the called
     /// station's longest retry waits), so that the peer's own bursts and their repeats do
     /// not trigger it; 0 means "use the floor". `f64::INFINITY` turns the drop off for a
     /// session or a connect attempt, but not for an aborted session: its deadline is then
-    /// the floor, or the clear-channel case if that is longer, and a parting Disc held
+    /// the longest an unanswered abort takes on a clear channel, and a parting Disc held
     /// back that long is dropped if the channel stays busy that long again.
     /// [`Link::new`] panics on a negative or NaN value.
     pub busy_timeout_s: f64,
@@ -561,12 +561,15 @@ impl Link {
         }
     }
 
-    /// How long an abort may last from the ABORT. It is the busy timeout for its route,
-    /// or the route's floor if the busy timeout is turned off (the host already has its
-    /// DISCONNECTED, so only our Disc is left, and that must not wait forever). It is at
-    /// least the longest an unanswered abort takes on a clear channel: the rest of our
-    /// longest burst and its answer wait, then `MAX_DISC_TRIES` Discs, each after a
-    /// backoff and followed by its wait for a DiscAck.
+    /// How long an abort may last from the ABORT: the busy timeout for its route, or the
+    /// longest an unanswered abort takes on a clear channel if that is longer. That
+    /// clear-channel case is the rest of our longest burst and its answer wait, then
+    /// `MAX_DISC_TRIES` Discs, each after a backoff and followed by its wait for a
+    /// DiscAck. With the busy timeout turned off, the abort still ends, at the
+    /// clear-channel case (the host already has its DISCONNECTED, so only our Disc is
+    /// left, and that must not wait forever). The route's floor stands in for an infinite
+    /// busy timeout only as a guard: with today's timing the clear-channel case is always
+    /// longer (`with_the_busy_timeout_off_the_abort_deadline_is_the_clear_channel_case`).
     fn abort_s(&self, route: &Route) -> f64 {
         let hops = route.hops();
         let answer =

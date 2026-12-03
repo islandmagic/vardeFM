@@ -2016,10 +2016,10 @@ fn abort_just_after_our_burst_whose_answer_is_lost_sends_the_disc_on_a_clear_cha
 /// A busy channel, or a peer that cannot hear us and keeps resending, lengthens the
 /// waits, but the abort ends at its deadline from the ABORT at the latest: the route's
 /// busy timeout (the larger of `busy_timeout_s`, 60 s by default, and a floor for the
-/// route, which is 6.8 s direct, 47.3 s through one digipeater and 78.3 s through two;
-/// the floor alone if `busy_timeout_s` is infinite), or the clear-channel case if that
-/// is longer. With the defaults it is longer through two digipeaters: about 84.7 s for
-/// the caller and 96.8 s for the called station.
+/// route, which is 6.8 s direct, 47.3 s through one digipeater and 78.3 s through two),
+/// or the clear-channel case if that is longer, or if `busy_timeout_s` is infinite. With
+/// the defaults it is longer through two digipeaters: about 84.7 s for the caller and
+/// 96.8 s for the called station.
 #[test]
 fn connect_right_after_abort_waits_for_the_disc_exchange() {
     let mut net = quiet_session(205, &[]);
@@ -2170,8 +2170,8 @@ fn a_jammed_channel_ends_the_abort_and_its_disc_follows_the_carrier() {
 }
 
 /// A session through `digis` with `busy_timeout_s` infinite (the drop turned off), and
-/// the deadline an ABORT of it would get with `busy_timeout_s` 0 instead: the route's
-/// floor, or the clear-channel case if that is longer.
+/// the deadline an ABORT of it would get with `busy_timeout_s` 0 instead: the
+/// clear-channel case, as with it infinite.
 fn session_with_the_busy_timeout_off(seed: u32, digis: &[&str]) -> (Net, f64) {
     let cfg = LinkConfig { busy_timeout_s: f64::INFINITY, ..LinkConfig::default() };
     let mut net = quiet_session_with(seed, digis, cfg);
@@ -2938,6 +2938,33 @@ fn abort_deadlines_are_as_documented() {
                 got.is_finite() && (got - want).abs() < 0.1,
                 "busy timeout {busy_timeout_s} s, {hops} digipeaters, caller {caller}: deadline {got:.2} s, not {want} s"
             );
+        }
+    }
+}
+
+/// With the busy timeout turned off, the abort's deadline is the clear-channel case:
+/// in every mode, hop margin and route it is longer than the route's floor, which
+/// `abort_s` keeps only as a guard. The narrowest margin is wide mode, no hop margin,
+/// one digipeater, the caller: about 0.7 s. If a timing change makes the floor win,
+/// this fails, and the docs that call the deadline the clear-channel case must change.
+#[test]
+fn with_the_busy_timeout_off_the_abort_deadline_is_the_clear_channel_case() {
+    for params in [OfdmParams::narrow(), OfdmParams::wide()] {
+        for hop_margin_s in [0.0, LinkConfig::default().hop_margin_s, MAX_HOP_MARGIN_S] {
+            let cfg = LinkConfig { busy_timeout_s: f64::INFINITY, hop_margin_s, ..LinkConfig::default() };
+            let link = Link::new(Arc::new(Modem::new(params.clone(), 0.1)), cfg, 1);
+            for hops in 0..=MAX_DIGIS as u8 {
+                for caller in [true, false] {
+                    let route = Route { digis: (0..hops).map(|i| format!("LA3DD{i}")).collect(), caller };
+                    let (got, floor) = (link.abort_s(&route), link.busy_floor_s(hops));
+                    assert!(
+                        got > floor,
+                        "{} mode, hop margin {hop_margin_s} s, {hops} digipeaters, caller {caller}: deadline \
+                         {got:.2} s is the floor, {floor:.2} s",
+                        params.name
+                    );
+                }
+            }
         }
     }
 }
