@@ -2847,3 +2847,33 @@ fn a_busy_timer_running_before_abort_does_not_shorten_it() {
     assert!(discs[0].0 >= end, "Disc into the carrier");
     assert_eq!(disconnects(&net, A), 1);
 }
+
+// ------------------------------------------------------------ ABORT: fourth review
+
+/// ABORT on a clear channel with host data still queued: the Disc goes at once, not
+/// after the DISCONNECT grace and not after a Data burst's random start delay (0.05 s
+/// and more, the `Phase::Idle` branch of `poll`). The bound is that 0.05 s rather than a
+/// turnaround: a Disc held back as Data would be has a random delay, and often starts
+/// within a turnaround anyway. No Data goes out after the ABORT. B is switched off.
+#[test]
+fn the_abort_disc_goes_at_once_even_with_data_queued() {
+    for (digis, seed) in
+        [(&[][..], 360), (&[][..], 361), (&[][..], 362), (&["LA3DDD"][..], 363), (&["LA3DDD"][..], 364)]
+    {
+        let mut net = quiet_session(seed, digis);
+        let b = net.b();
+        net.nodes[b].dead = true;
+        let t0 = net.now;
+        net.nodes[A].node.link.send_data(&data(300, seed));
+        net.nodes[A].node.link.abort(t0);
+        net.run_until(30.0, |n| !sent_by(n, A, Kind::Disc, t0).is_empty());
+        let discs = sent_by(&net, A, Kind::Disc, t0);
+        assert!(
+            discs.first().is_some_and(|d| d.0 < t0 + 0.05),
+            "via {digis:?}: A's first Disc at {:.2?}, ABORT at {t0:.2}",
+            discs.first()
+        );
+        let sent = sent_by(&net, A, Kind::Data, t0);
+        assert!(sent.is_empty(), "via {digis:?}: A sent Data after the ABORT: {sent:.2?}");
+    }
+}
