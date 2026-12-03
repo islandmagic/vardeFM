@@ -309,10 +309,13 @@ impl Closed {
         }
     }
 
-    /// As `of`, for a session the host aborted. Only a called station refuses anything:
-    /// a caller's `call_until` is `NEG_INFINITY`.
+    /// As `of`, for a session the host aborted. Only a called station refuses anything,
+    /// its caller's retries until the end of the call window. A caller's would never
+    /// match anyway (a ConnectReq's route is never a caller's), but it is not left to
+    /// that, nor to a caller's `call_until` being `NEG_INFINITY`.
     fn aborted(s: &Session) -> Closed {
-        Closed { refuse_until: s.call_until, ..Closed::of(s) }
+        let refuse_until = if s.route.caller { f64::NEG_INFINITY } else { s.call_until };
+        Closed { refuse_until, ..Closed::of(s) }
     }
 }
 
