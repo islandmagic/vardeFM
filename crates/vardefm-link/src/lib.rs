@@ -293,29 +293,28 @@ struct Closed {
     route: Route,
     local: String,
     remote: String,
-    /// After ABORT of a call: until then the caller may still be retrying its
-    /// ConnectReq, and that is not taken as a new call. `NEG_INFINITY` otherwise.
-    refuse_until: f64,
 }
 
 impl Closed {
     fn of(s: &Session) -> Closed {
-        Closed {
-            id: s.id,
-            route: s.route.clone(),
-            local: s.local.clone(),
-            remote: s.remote.clone(),
-            refuse_until: f64::NEG_INFINITY,
-        }
+        Closed { id: s.id, route: s.route.clone(), local: s.local.clone(), remote: s.remote.clone() }
     }
+}
 
-    /// As `of`, for a session the host aborted. Only a called station refuses anything,
-    /// its caller's retries until the end of the call window. A caller's would never
-    /// match anyway (a ConnectReq's route is never a caller's), but it is not left to
-    /// that, nor to a caller's `call_until` being `NEG_INFINITY`.
-    fn aborted(s: &Session) -> Closed {
-        let refuse_until = if s.route.caller { f64::NEG_INFINITY } else { s.call_until };
-        Closed { refuse_until, ..Closed::of(s) }
+/// A call the host aborted: until `until`, the end of the call window, the caller may
+/// still be retrying its ConnectReq, and that is not taken as a new call.
+struct Refused {
+    call: Closed,
+    until: f64,
+}
+
+impl Refused {
+    /// The refusal for an aborted session, if any. Only a called station refuses
+    /// anything. A caller's would never match anyway (a ConnectReq's route is never a
+    /// caller's), but it is not left to that, nor to a caller's `call_until` being
+    /// `NEG_INFINITY`.
+    fn of(s: &Session) -> Option<Refused> {
+        (!s.route.caller).then(|| Refused { call: Closed::of(s), until: s.call_until })
     }
 }
 
@@ -368,9 +367,12 @@ pub struct Link {
     /// has given up by then, and a late Disc could end its next session if that one got
     /// the same id.
     parting: Option<(f64, Burst)>,
-    /// Recently closed session, so a repeated Disc can still be answered, and an aborted
-    /// call is not taken again.
+    /// Recently closed session, so a repeated Disc can still be answered.
     closed: Option<Closed>,
+    /// The last call the host aborted, so its caller's retries are not taken as a new
+    /// call. Kept apart from `closed`, so another session ending does not lift it; a
+    /// later aborted call replaces it.
+    refused: Option<Refused>,
     /// A CONNECT accepted while `State::Aborting`, started once the Disc exchange ends.
     queued_connect: Option<QueuedConnect>,
     /// When each session id was last heard on the channel, in any burst.
@@ -419,6 +421,7 @@ impl Link {
             oneshot: None,
             parting: None,
             closed: None,
+            refused: None,
             queued_connect: None,
             heard_ids: [f64::NEG_INFINITY; 256],
             held_since: None,
@@ -685,10 +688,9 @@ impl Link {
             // A session we never answered (our ConnectAck has not gone out): the caller
             // has never heard us, so there is no one to send a Disc to.
             State::Connected(s) if !s.answered => {
-                let closed = Closed::aborted(&s);
+                self.refuse(&s);
                 self.state = State::Connected(s);
                 self.close(now);
-                self.closed = Some(closed);
             }
             State::Connected(mut s) => {
                 // Only the Disc is left to send: due at once (no grace for host data).
@@ -709,10 +711,19 @@ impl Link {
                 s.abort_until = now + self.abort_s(&s.route);
                 // We have used the id until now: a new session must not pick it.
                 self.heard_ids[s.id as usize] = now;
-                self.closed = Some(Closed::aborted(&s));
+                self.closed = Some(Closed::of(&s));
+                self.refuse(&s);
                 self.state = State::Aborting(s);
                 self.events.push(LinkEvent::Disconnected);
             }
+        }
+    }
+
+    /// Refuses the caller's retries of an aborted session's call, if it was a call to us.
+    /// A caller's own abort leaves an earlier refusal in place.
+    fn refuse(&mut self, s: &Session) {
+        if let Some(r) = Refused::of(s) {
+            self.refused = Some(r);
         }
     }
 
@@ -880,12 +891,12 @@ impl Link {
         }
         let Some(local) = self.mycalls.iter().find(|c| norm_call(c) == dst).cloned() else { return };
         // The caller of a call we aborted, still retrying within its call window.
-        let aborted = self.closed.as_ref().is_some_and(|c| {
-            c.id == rx.header.session
-                && c.remote == src
-                && norm_call(&c.local) == dst
-                && c.route == route
-                && now < c.refuse_until
+        let aborted = self.refused.as_ref().is_some_and(|r| {
+            r.call.id == rx.header.session
+                && r.call.remote == src
+                && norm_call(&r.call.local) == dst
+                && r.call.route == route
+                && now < r.until
         });
         if aborted {
             return;

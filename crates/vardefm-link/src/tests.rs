@@ -2968,3 +2968,31 @@ fn with_the_busy_timeout_off_the_abort_deadline_is_the_clear_channel_case() {
         }
     }
 }
+
+/// The refusal of an aborted call outlasts another session: B aborts A's call, then
+/// takes LA9ZZZ's call, which ends at once on LA9ZZZ's Disc. Within A's call window,
+/// A's retry of the aborted call is still refused. A is switched off, so only the
+/// retry handed to B arrives.
+#[test]
+fn an_aborted_call_stays_refused_after_another_session_ends() {
+    let (mut net, id, t0) = aborted_call(380, &["LA2BBB-1"]);
+    let b = net.b();
+    net.nodes[A].dead = true;
+    let other = id % 255 + 1;
+    let call = connect_burst(Kind::ConnectReq, other, ("LA9ZZZ", "LA2BBB-1"), &[], false, 0);
+    assert!(takes_call(&mut net, t0 + 1.0, &call, "LA9ZZZ", "LA2BBB-1"), "LA9ZZZ's call was refused");
+    net.run_until(10.0, |n| n.now >= t0 + 1.0);
+    let disc = Header { kind: Kind::Disc, session: other, ..Header::default() };
+    let disc = RxBurst { header: disc, payload: Vec::new(), snr_db: 30.0, end_sample: 0, level: Default::default() };
+    net.nodes[b].node.link.on_burst(net.now, &disc);
+    net.run_until(10.0, |n| matches!(n.nodes[b].node.link.state, State::Idle));
+    let window = net.nodes[b].node.link.connect_window_s(0);
+    assert!(net.now < t0 + window, "LA9ZZZ's session ended {:.2} s after the ABORT, past the window", net.now - t0);
+    let retry = connect_burst(Kind::ConnectReq, id, ("LA1AAA", "LA2BBB-1"), &[], false, 0);
+    let now = net.now;
+    assert!(
+        !takes_call(&mut net, now, &retry, "LA1AAA", "LA2BBB-1"),
+        "A's retry of the aborted call {id} was taken {:.2} s after the ABORT, after LA9ZZZ's session ended",
+        now - t0
+    );
+}

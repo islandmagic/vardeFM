@@ -312,7 +312,8 @@ and checked by the `fer_gate` test. That file is the reference; roughly, the poi
   because the caller has never heard it. After the ABORT it ignores the caller's
   retries of that call (same caller, call sign, route and session id, within the
   caller's call window). Any other call connects, including a new call from the same
-  caller with a new id.
+  caller with a new id. If it aborts two calls within one window, only the later one's
+  retries are ignored.
 
   Peer data received after the ABORT is neither delivered nor acknowledged. The
   `Disc`'s ack offset covers only what reached the host before the ABORT, and its
