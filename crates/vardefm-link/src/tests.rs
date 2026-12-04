@@ -2997,3 +2997,40 @@ fn an_aborted_call_stays_refused_after_another_session_ends() {
         now - t0
     );
 }
+
+/// The refusal of an aborted call outlasts our own aborted call: B aborts A's call,
+/// then calls LA9ZZZ and ABORTs that session once connected. Within A's call window,
+/// A's retry of the aborted call is still refused. A is switched off, and LA9ZZZ never
+/// answers the Discs.
+#[test]
+fn an_aborted_call_stays_refused_after_our_own_aborted_call() {
+    let (mut net, id, t0) = aborted_call(390, &["LA2BBB-1"]);
+    let b = net.b();
+    net.nodes[A].dead = true;
+    net.run_until(10.0, |n| n.now >= t0 + 1.0);
+    let t1 = net.now;
+    net.nodes[b].node.link.connect(t1, "LA2BBB-1", "LA9ZZZ", &[]).unwrap();
+    let State::Connecting { session, .. } = &net.nodes[b].node.link.state else { panic!("B not connecting") };
+    let other = *session;
+    assert_ne!(other, id);
+    net.run_until(10.0, |n| n.now >= t1 + 1.5);
+    let ack = connect_burst(Kind::ConnectAck, other, ("LA2BBB-1", "LA9ZZZ"), &[], false, 0);
+    let now = net.now;
+    net.nodes[b].node.link.on_burst(now, &ack);
+    assert!(
+        matches!(&net.nodes[b].node.link.state, State::Connected(s) if s.route.caller),
+        "B did not connect to LA9ZZZ as the caller"
+    );
+    let now = net.now;
+    net.nodes[b].node.link.abort(now);
+    net.run_until(30.0, |n| matches!(n.nodes[b].node.link.state, State::Idle));
+    let window = net.nodes[b].node.link.connect_window_s(0);
+    let now = net.now;
+    assert!(now < t0 + window, "B's own abort ended {:.2} s after the first ABORT, past the window", now - t0);
+    let retry = connect_burst(Kind::ConnectReq, id, ("LA1AAA", "LA2BBB-1"), &[], false, 0);
+    assert!(
+        !takes_call(&mut net, now, &retry, "LA1AAA", "LA2BBB-1"),
+        "A's retry of the aborted call {id} was taken {:.2} s after its ABORT, after B's own aborted call",
+        now - t0
+    );
+}
