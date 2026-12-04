@@ -2884,8 +2884,9 @@ fn the_abort_disc_goes_at_once_even_with_data_queued() {
 /// 13.6 s direct with the ABORT at the start of our longest burst. Those are worst
 /// cases rounded to 0.1 s (7.6 s is 7.632 s, plus the steps before the first Disc and
 /// after the last wait), so the check allows 0.1 s over them, and a small slowdown can
-/// stay within that. It also ends right after the 4th Disc's wait for a DiscAck (`response_wait`: `response_timeout_s` direct, plus the
-/// relay time through digipeaters), not later. The peer is switched off.
+/// stay within that. It also ends right after the 4th Disc's wait for a DiscAck
+/// (`response_wait`: `response_timeout_s` direct, plus the relay time through
+/// digipeaters), not later. The peer is switched off.
 #[test]
 fn an_unanswered_abort_ends_by_the_documented_time() {
     let cases: [(&[&str], bool, f64); 3] = [(&[], false, 7.6), (&["LA3DDD"], false, 33.0), (&[], true, 13.6)];
@@ -2920,9 +2921,9 @@ fn an_unanswered_abort_ends_by_the_documented_time() {
 
 /// The abort's deadline (`abort_s`) for each route, with the default busy timeout
 /// (60 s) and with it turned off: then it is still finite, the clear-channel case.
-/// Literal figures, not ones worked out from `abort_s`: those PROTOCOL 3.3 and
-/// `connect_right_after_abort_waits_for_the_disc_exchange` give (60 s, 84.7 s, 96.8 s,
-/// and 13.6 s as the longest direct abort), and the rest as stated in PR #80.
+/// Literal figures: 60 s, 84.7 s, 96.8 s and 13.6 s (the longest direct abort) as
+/// PROTOCOL 3.3 and `connect_right_after_abort_waits_for_the_disc_exchange` give them,
+/// and 49.1 s and 55.4 s as `abort_s` computes them today.
 #[test]
 fn abort_deadlines_are_as_documented() {
     let routes: [(u8, bool); 6] = [(0, true), (0, false), (1, true), (1, false), (2, true), (2, false)];
