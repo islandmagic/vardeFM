@@ -6,6 +6,8 @@ run the same minor version.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-06
+
 On-air compatible with 0.3.0 to 0.3.2; see the note on mixed versions under "Connecting
 to a busy frequency" below.
 
@@ -31,7 +33,7 @@ to a busy frequency" below.
 ### Changed
 - **The receiver retries failed 16QAM and 64QAM codewords.** When some codewords of a
   burst decode and others fail, the decoded ones share constellation points with the
-  failed ones and narrow down which points their bits can be on, so the failed ones are
+  failed ones and narrow down which points the failed ones' bits can be on, so those are
   decoded again, in up to two more passes. In the channel simulator, at each level's
   single-pass 10 % codeword error rate on full bursts, this rescues 14 to 90 % of the
   failed codewords (most at code rates 1/2 and 2/3, and in wide mode), and 6 to 80 % of
@@ -68,7 +70,8 @@ to a busy frequency" below.
   old values. (#36, thanks @mustig)
 - **A `CONNECT` right after ABORT waits.** It is accepted (`OK`) but starts only when
   the aborted session's `Disc` exchange ends, or at the abort's deadline if that comes
-  first; a second `CONNECT` meanwhile gets `WRONG`. Before, it started at once. (#58)
+  first; a second `CONNECT` meanwhile gets `WRONG`. Before, it started at once. (#58,
+  #80, thanks @ar3077)
 
 ### Fixed
 - **A CTCSS tone hid bursts.** A CTCSS tone in the received audio no longer hides bursts
@@ -139,7 +142,7 @@ to a busy frequency" below.
   station that aborts before its `ConnectAck` went out sends none, and does not take
   the caller's retries of that call as a new call. DISCONNECTED is still reported at
   once, so the radio may key briefly after it. See section 3.3 of
-  [docs/PROTOCOL.md](docs/PROTOCOL.md). On-air compatible. (#58)
+  [docs/PROTOCOL.md](docs/PROTOCOL.md). On-air compatible. (#58, #80, thanks @ar3077)
 - **Duplicate `BUFFER` report.** A host write that changed the buffer length gave two
   `BUFFER` lines, the second with nothing new. It now gives one. (#41, thanks @mustig)
 - **PTT on SIGTERM.** On Linux and macOS, `modem`, `tone`, `ptt-test` and `monitor` now
@@ -293,7 +296,8 @@ correction with seven speed levels, selective-repeat ARQ link layer, VARA-compat
 host interface, `sim-pair` virtual radio pair, sound card I/O with serial, CM108 and
 GPIO PTT, and release builds for Windows, Linux and Raspberry Pi.
 
-[Unreleased]: https://github.com/notepid/vardeFM/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/notepid/vardeFM/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/notepid/vardeFM/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/notepid/vardeFM/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/notepid/vardeFM/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/notepid/vardeFM/compare/v0.2.1...v0.3.0
