@@ -11,6 +11,10 @@ run the same minor version.
 On-air compatible with 0.3.0 to 0.3.2; see the note on mixed versions under "Connecting
 to a busy frequency" below.
 
+Not API compatible for library users: `OfdmParams`, `Ofdm::detect`, `Ofdm::new`,
+`LinkConfig`, `RadioEngine` and the simulator's `FmChannelConfig` changed; see Changed
+below.
+
 ### Added
 - **Embeddable engine and C ABI.** `vardefm-engine` holds the station and
   `RadioEngine` without sound-card, PTT-hardware or TCP dependencies.
@@ -63,7 +67,16 @@ to a busy frequency" below.
   `AudioSink`, `HostIn` and the `host`, `level` and `station` modules.
   `RadioEngine::from_config` now takes an `EngineConfig`, which
   `RadioConfig::engine_config()` gives; `RadioEngine` no longer has a `record` field; and
-  `LEVEL_WINDOW_S` is found only in `vardefm-engine`. (#46)
+  `LEVEL_WINDOW_S` is found only in `vardefm-engine`. `RadioEngine::new` and
+  `from_config` now take a `Box<dyn vardefm_engine::Ptt>`, a trait with one method,
+  `set(&mut self, on: bool) -> io::Result<()>`, in place of `vardefm_ptt::Ptt`: wrap a
+  `vardefm-ptt` PTT in a type that implements it. `vardefm-tnc` does not re-export that
+  trait or `EngineConfig`, so a host that builds a `RadioEngine` itself depends on
+  `vardefm-engine`. (#46)
+- **`LinkConfig` has a new field, `busy_timeout_s`** (default 60 s; see "A busy channel
+  kept a dead session open" below). Library users who build a `LinkConfig` field by field
+  add it, or end with `..LinkConfig::default()`. `Link::new` panics if it is negative or
+  NaN. (#32, #49)
 - **Simulator: `FmChannelConfig::emphasis_us` is now `tx_emphasis_us` and
   `rx_emphasis_us`**, so a link can model radios whose responses differ, and
   `FmChannelConfig::ctcss` adds a CTCSS tone at the modulator. Both presets keep their
