@@ -182,7 +182,9 @@ jobs:
       - name: C smoke test
         run: |
           cargo build --profile dist --locked -p vardefm-ffi --target aarch64-apple-darwin
-          cc -I crates/vardefm-ffi/include -o /tmp/vfm_smoke \
+          # Both deployment-target variables are set, so clang may pick iOS: pin macOS.
+          cc -target "arm64-apple-macos$MACOSX_DEPLOYMENT_TARGET" \
+            -I crates/vardefm-ffi/include -o /tmp/vfm_smoke \
             crates/vardefm-ffi/tests/smoke.c \
             target/aarch64-apple-darwin/dist/libvardefm.a \
             -framework Security -framework CoreFoundation -lm
