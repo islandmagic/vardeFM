@@ -29,24 +29,24 @@ to a busy frequency" below.
   release archives do not include these files. (#5, thanks @9M2PJU)
 
 ### Changed
-- **The receiver decodes failed 16QAM and 64QAM codewords again** with the bits of the
-  codewords of the same burst that did decode: they share points with them, which leaves
-  fewer possible points for the failed ones' bits. At most two passes follow the first.
-  In the channel simulator, at each level's single-pass 10 % codeword error rate on full
-  bursts, this rescues 14 to 90 % of the failed codewords (most at code rates 1/2 and
-  2/3, and in wide mode), and 6 to 80 % of the bursts that would have needed a resend
-  need none. It costs decode time only when some codewords of a burst fail;
-  `vardefm bench` counts its worst case. Receive-only: on-air compatible, and peers
-  without it interoperate. `level_gate` and the recorded points stay single-pass, so a
-  loss in the first pass cannot hide behind the rescue; `rescue_probe` (ignored, by
-  hand) measures the gain on full bursts. (#22, thanks @mustig)
+- **The receiver retries failed 16QAM and 64QAM codewords.** When some codewords of a
+  burst decode and others fail, the decoded ones share constellation points with the
+  failed ones and narrow down which points their bits can be on, so the failed ones are
+  decoded again, in up to two more passes. In the channel simulator, at each level's
+  single-pass 10 % codeword error rate on full bursts, this rescues 14 to 90 % of the
+  failed codewords (most at code rates 1/2 and 2/3, and in wide mode), and 6 to 80 % of
+  the bursts that would have needed a resend need none. It costs decode time only when
+  some codewords of a burst fail; `vardefm bench` counts its worst case. Receive-only:
+  on-air compatible, and peers without it interoperate. The performance gates still
+  measure the first pass alone. (#22, thanks @mustig)
 - **License.** VardeFM is now dual licensed under MIT OR Apache-2.0, at your option, so it
   can be embedded as a library in any application, including closed-source ones.
   Releases up to and including 0.3.2 remain available under GPL-3.0-or-later. (#19, #48)
 - **`OfdmParams::detect_lowpass_hz` is now `detect_band_hz`**, a `(f32, Option<f32>)`:
   the high-pass corner and the optional low-pass corner, Hz. The high-pass cannot be
   turned off: library users who set `detect_lowpass_hz: Some(f)` now set
-  `detect_band_hz: (lo, Some(f))` with the mode's corner (420 Hz narrow, 340 Hz wide). (#12)
+  `detect_band_hz: (lo, Some(f))`, and those who set `None` now set `(lo, None)`, with
+  `lo` the mode's corner (420 Hz narrow, 340 Hz wide). (#12)
 - **`Ofdm::detect` now returns a `Detection`** in place of `Option<usize>`: `at`, where
   preamble B starts if a frame was found (the old value), and `resume`, where the next
   search starts, after a header that fails or once more audio has arrived. Library
@@ -67,8 +67,8 @@ to a busy frequency" below.
   `FmChannelConfig::ctcss` adds a CTCSS tone at the modulator. Both presets keep their
   old values. (#36, thanks @mustig)
 - **A `CONNECT` right after ABORT waits.** It is accepted (`OK`) but starts only when
-  the aborted session's `Disc` exchange ends, by the abort's deadline; a second
-  `CONNECT` meanwhile gets `WRONG`. Before, it started at once. (#58)
+  the aborted session's `Disc` exchange ends, or at the abort's deadline if that comes
+  first; a second `CONNECT` meanwhile gets `WRONG`. Before, it started at once. (#58)
 
 ### Fixed
 - **A CTCSS tone hid bursts.** A CTCSS tone in the received audio no longer hides bursts
@@ -84,7 +84,7 @@ to a busy frequency" below.
   search also detects more weak bursts in both modes. The tone still corrupts demodulation
   at the higher speed levels; that is not fixed here (#18). (#12, #15, #61, thanks
   @mustig)
-- **Session id clash, partly.** A caller no longer picks a session id it has heard on
+- **Fewer session id clashes.** A caller no longer picks a session id it has heard on
   the channel in the last 10 minutes. With a shared id, a caller could take the Data of
   a session it overheard as its own answer, report CONNECTED to a station that never
   answered, and disturb that session (#27). A session the caller cannot hear can still
@@ -105,25 +105,25 @@ to a busy frequency" below.
   traffic): retries, keepalives and a pending disconnect all wait for a free channel, so
   the retry limit was never reached. The same held for a connect request. The session (or
   connect attempt) now ends, and the host gets `DISCONNECTED`, once the channel has held
-  back a burst we want to send for `LinkConfig::busy_timeout_s` (default 60 s) with none
-  of our own bursts going out and nothing heard from the peer. A short quiet gap in the
-  carrier, or a repeat sent as a digipeater, does not restart that time. A dropped session
-  sends one Disc once the channel is quiet (if that comes within the same time again), so
-  a peer that was there but could not be heard learns of it. A shorter setting is raised
-  to a floor chosen to cover an exchange with the peer through the session's digipeaters,
-  so the peer's own bursts and their repeats do not end a working session. (#32, #49,
-  thanks @mustig)
+  back a burst the station wants to send for `LinkConfig::busy_timeout_s` (default 60 s)
+  with none of its own bursts going out and nothing heard from the peer. A short quiet
+  gap in the carrier, or a repeat sent as a digipeater, does not restart that time. A
+  dropped session sends one Disc once the channel is quiet (if that comes within the
+  same time again), so a peer that was there but could not be heard learns of it. A
+  shorter setting is raised to a floor chosen to cover an exchange with the peer through
+  the session's digipeaters, so the peer's own bursts and their repeats do not end a
+  working session. (#32, #49, thanks @mustig)
 - **Bursts of an unknown kind left the channel looking free.** The header of a burst of
   a kind this version doesn't know was dropped, so only the busy detector held the
-  channel, and a station could key up over it: always under -40 dBFS, where the burst
+  channel, and a station could key up over it: always under −40 dBFS, where the burst
   still decodes, and after about 1.6 s of a long burst, once the detector takes a steady
-  signal for the background. A header of an unknown kind (5-7) whose CRC and fields are
+  signal for the background. A header of an unknown kind (5–7) whose CRC and fields are
   good now holds the channel busy for as long as it says the burst runs, but no longer
   than the longest burst at its level. Nothing in the burst is decoded or reported, but
   the receiver keeps searching, so a known burst that starts inside it is still
-  received, and the channel stays busy until the later of the two ends. Our own
-  transmission ends the hold. Bursts a later version adds are then respected by this
-  one. (#26, #69, thanks @ar3077)
+  received, and the channel stays busy until the later of the two ends. The station's
+  own transmission ends the hold. Bursts a later version adds are then respected by
+  this one. (#26, #69, thanks @ar3077)
 - **Colliding retries on a direct session.** Two stations talking directly could drop
   their session when both started a burst at the same moment. Both then retried after
   the same wait, within 0.4 s of each other, and a retry did not give way to a busy
@@ -132,10 +132,10 @@ to a busy frequency" below.
   1 run in 4 with both ends sending at once. (#35, thanks @mustig)
 - **ABORT's `Disc` could go into the peer's burst.** ABORT sent its one `Disc` at
   once, even while the peer was sending, and never again: if it was lost, the peer
-  stayed in the session. The `Disc` now goes in our answer slot after the peer's next
-  burst, or else on a clear channel, and is repeated like DISCONNECT's, up to 4 in all,
-  until a `DiscAck`, up to a deadline from the ABORT (the busy timeout, or the time
-  the 4 `Disc`s need if that is longer or `busy_timeout_s` is infinite). A called
+  stayed in the session. The `Disc` now goes in the station's answer slot after the
+  peer's next burst, or else on a clear channel, and is repeated like DISCONNECT's, up
+  to 4 in all, until a `DiscAck`, up to a deadline from the ABORT (the busy timeout, or
+  the time the 4 `Disc`s need if that is longer or `busy_timeout_s` is infinite). A called
   station that aborts before its `ConnectAck` went out sends none, and does not take
   the caller's retries of that call as a new call. DISCONNECTED is still reported at
   once, so the radio may key briefly after it. See section 3.3 of
