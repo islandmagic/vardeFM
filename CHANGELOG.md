@@ -65,6 +65,9 @@ On-air compatible with 0.3.0 to 0.3.3: only retry timing changed.
   older versions at the other end; the full effect needs the called station to have
   it, and with a second session on the channel, every station. See
   [docs/PROTOCOL.md](docs/PROTOCOL.md) section 3.2. (#76, thanks @ar3077 and @mustig)
+- **`tone` checks its arguments before keying the radio.** It refuses a negative or
+  non-finite `--level` or `--tx-gain`, and a `--freq` that is not above 0 and below
+  24 kHz.
 
 ## [0.3.3] - 2026-12-06
 

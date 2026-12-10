@@ -156,7 +156,10 @@ CM108-based USB interface, AIOC, Digirig or SignaLink. Then:
    Linux, Audio MIDI Setup on macOS) until a deviation meter shows the target.
    Too much audio is worse than too little. Without a deviation meter or SDR,
    start low and raise it until another radio running `vardefm monitor` sees a
-   clean, steady signal.
+   clean, steady signal. The modem's `--tx-gain` multiplies its output on top of
+   this level, so calibrate with `tone` at `--tx-gain 1` (the default). If you run
+   the modem with another `--tx-gain`, give `tone` the same value to check the
+   level the modem will send.
 
    Then check it with real modem audio. A connect request is the loudest
    transmission VardeFM makes: slow, robust transmissions go out louder than fast
