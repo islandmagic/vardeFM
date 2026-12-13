@@ -14,10 +14,23 @@ On-air compatible with 0.3.0 to 0.3.3: only retry timing changed.
   `hw`, `plughw`, `dmix`, `front` and more), so a name could not say which one to
   open. The id is the audio system's own: the ALSA device name (e.g.
   `plughw:CARD=Device,DEV=0`), the Windows endpoint id or the macOS device UID.
+- **Matched-filter burst detector**, chosen with `--detector mf` on the receiving
+  commands, `sim-pair` and `bench`, with `EngineConfig::detector` in the engine and
+  `VfmConfig.detector` (`VFM_DETECTOR_*`) in the C API. It cross-correlates the audio with the known
+  preambles. Where narrow-mode bursts start to decode it decodes what decoding from the
+  known position decodes, where Schmidl-Cox loses about one burst in seven (5 dB CNR,
+  level 1, in `detector_eval`). In wide mode the two are close. Like Schmidl-Cox it
+  searches above the CTCSS tones. Schmidl-Cox stays the default, and nothing on the air
+  changes. (#36, #37, #38, #39, #107, #40)
 
 ### Changed
 - `vardefm_audio::list_devices` returns `DeviceInfo` (name and id) instead of plain
   names.
+- `EngineConfig`, `RadioConfig`, `SimPairConfig` and the C `VfmConfig` have a new
+  field, `detector`. Library users who build them field by field must set it; C hosts
+  that fill `VfmConfig` without `vfm_config_default` must set it to a `VFM_DETECTOR_*`
+  value, or `vfm_new` returns null. `RadioEngine::from_config` refuses a modem whose
+  detector is not `cfg.detector`. (#40)
 - `docs/RADIO.md` and `packaging/README.md` explain how to set the transmit level
   exactly with an SDR and a carrier null. The old level advice left wide (3 kHz)
   stations about 20 % low. The RADIO.md setup steps no longer suggest adjusting
@@ -50,13 +63,6 @@ Not API compatible for library users: `OfdmParams`, `Ofdm::detect`, `Ofdm::new`,
 below.
 
 ### Added
-- **Matched-filter burst detector**, chosen with `--detector mf` on the receiving
-  commands, `sim-pair` and `bench`. It cross-correlates the audio with the known
-  preambles. Where narrow-mode bursts start to decode it decodes what decoding from the
-  known position decodes, where Schmidl-Cox loses about one burst in seven (5 dB CNR,
-  level 1, in `detector_eval`). In wide mode the two are close. Like Schmidl-Cox it
-  searches above the CTCSS tones. Schmidl-Cox stays the default, and nothing on the air
-  changes. (#36, #37, #38, #39, #107, #40)
 - **Embeddable engine and C ABI.** `vardefm-engine` holds the station and
   `RadioEngine` without sound-card, PTT-hardware or TCP dependencies.
   `vardefm-ffi` exposes a thread-free C API (`vfm_new`, `vfm_rx_audio`,
@@ -98,7 +104,7 @@ below.
   preamble B starts if a frame was found (the old value), and `resume`, where the next
   search starts, after a header that fails or once more audio has arrived. Library
   users who called `ofdm.detect(rx, from)` now read `.at`. New: the `Detector` enum
-  (Schmidl-Cox and the matched filter), `Ofdm::detect_with`, and `Ofdm::with_detector` /
+  (Schmidl-Cox only so far), `Ofdm::detect_with`, and `Ofdm::with_detector` /
   `Modem::with_detector`. The receiver searches on from `resume` and no longer looks
   back three symbols while a header is still arriving. (#37, thanks @mustig)
 - **`Ofdm::new` now panics on a cyclic prefix longer than 4/11 (0.36) of the FFT

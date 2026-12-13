@@ -32,12 +32,17 @@ use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use vardefm_engine::{AudioSink, EngineConfig, HostIn, HostOut, Ptt, RadioEngine, Report, RATE};
-use vardefm_modem::{Header, Kind, LEVELS};
+use vardefm_modem::{Detector, Header, Kind, LEVELS};
 
 /// Narrow (mic/speaker) mode.
 pub const VFM_MODE_NARROW: u8 = 0;
 /// Wide (9600 data port) mode.
 pub const VFM_MODE_WIDE: u8 = 1;
+
+/// Detector (`detector` in [`VfmConfig`]): Schmidl-Cox, the default.
+pub const VFM_DETECTOR_SCHMIDL_COX: u8 = 0;
+/// Detector: matched filter. In narrow mode it finds weak bursts that Schmidl-Cox misses.
+pub const VFM_DETECTOR_MATCHED_FILTER: u8 = 1;
 
 /// Sample rate of all audio in and out (Hz).
 pub const VFM_RATE: u32 = 48_000;
@@ -79,6 +84,9 @@ pub struct VfmConfig {
     pub max_level: u8,
     /// 0 = one decode thread per CPU core; 1 = decode on the calling thread.
     pub decode_threads: u8,
+    /// How the receiver finds bursts: one of the `VFM_DETECTOR_*` values. Nothing on
+    /// the air depends on it.
+    pub detector: u8,
     /// 0 = pick a random seed; any other value is used as-is.
     pub seed: u32,
 }
@@ -407,6 +415,10 @@ pub unsafe extern "C" fn vfm_config_default(cfg: *mut VfmConfig) {
         tx_gain: e.tx_gain,
         max_level: e.max_level,
         decode_threads: 0,
+        detector: match e.detector {
+            Detector::SchmidlCox => VFM_DETECTOR_SCHMIDL_COX,
+            Detector::MatchedFilter => VFM_DETECTOR_MATCHED_FILTER,
+        },
         seed: 0,
     };
 }
@@ -440,12 +452,18 @@ fn new_modem(cfg: VfmConfig, cbs: VfmCallbacks, ctx: *mut c_void) -> io::Result<
         VFM_MODE_WIDE => "wide",
         _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "mode must be narrow or wide")),
     };
+    let detector = match cfg.detector {
+        VFM_DETECTOR_SCHMIDL_COX => Detector::SchmidlCox,
+        VFM_DETECTOR_MATCHED_FILTER => Detector::MatchedFilter,
+        _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "unknown detector")),
+    };
     let eng_cfg = EngineConfig {
         mode: mode.into(),
         txdelay_s: cfg.txdelay_s,
         txtail_s: cfg.txtail_s,
         tx_gain: cfg.tx_gain,
         max_level: cfg.max_level,
+        detector,
         ..EngineConfig::default()
     };
     let decode_threads = (cfg.decode_threads > 0).then_some(cfg.decode_threads as usize);
