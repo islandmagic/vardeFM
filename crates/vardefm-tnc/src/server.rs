@@ -16,6 +16,8 @@
 //! hold has to wait for the data reader to make room, and on a busy computer
 //! the rest can take a few milliseconds to follow. Two TCP connections give no
 //! ordering guarantee, so this makes the race unlikely, not impossible.
+//! Data sent before the server has accepted the data connection is not covered
+//! at all: until then the command reader does not know a data client exists.
 
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -149,14 +151,21 @@ fn spawn_acceptor(
                     let _ = stream.set_nodelay(true);
                     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
                     let Ok(reader) = stream.try_clone() else { continue };
-                    if let Some(old) = slot.lock().unwrap().replace(stream) {
-                        let _ = old.shutdown(std::net::Shutdown::Both);
+                    {
+                        let mut guard = slot.lock().unwrap();
+                        // Under the slot lock, so a data client in the slot is always
+                        // `connected` and a replaced reader cannot clear the flag after this.
+                        if !is_cmd {
+                            sync.connected.store(true, Ordering::Release);
+                        }
+                        if let Some(old) = guard.replace(stream) {
+                            let _ = old.shutdown(std::net::Shutdown::Both);
+                        }
                     }
                     let (tx, slot, sync) = (tx.clone(), slot.clone(), sync.clone());
                     if is_cmd {
                         thread::spawn(move || cmd_loop(reader, tx, slot, sync));
                     } else {
-                        sync.connected.store(true, Ordering::Release);
                         thread::spawn(move || data_loop(reader, tx, slot, sync));
                     }
                 }
@@ -167,14 +176,14 @@ fn spawn_acceptor(
     });
 }
 
-/// True if this is still the current client; if so, clear the slot.
-fn release(slot: &Slot, me: Option<SocketAddr>) -> bool {
+/// If this is still the current client, clear the slot and run `on_release`
+/// while holding the slot lock.
+fn release(slot: &Slot, me: Option<SocketAddr>, on_release: impl FnOnce()) {
     let mut guard = slot.lock().unwrap();
-    let current = guard.as_ref().is_some_and(|s| s.peer_addr().ok() == me);
-    if current {
+    if guard.as_ref().is_some_and(|s| s.peer_addr().ok() == me) {
         *guard = None;
+        on_release();
     }
-    current
 }
 
 fn data_loop(mut stream: TcpStream, tx: Sender<HostIn>, slot: Slot, sync: Arc<DataSync>) {
@@ -201,9 +210,7 @@ fn data_loop(mut stream: TcpStream, tx: Sender<HostIn>, slot: Slot, sync: Arc<Da
             Err(_) => break,
         }
     }
-    if release(&slot, me) {
-        sync.connected.store(false, Ordering::Release);
-    }
+    release(&slot, me, || sync.connected.store(false, Ordering::Release));
 }
 
 fn cmd_loop(mut stream: TcpStream, tx: Sender<HostIn>, slot: Slot, sync: Arc<DataSync>) {
@@ -232,9 +239,9 @@ fn cmd_loop(mut stream: TcpStream, tx: Sender<HostIn>, slot: Slot, sync: Arc<Dat
             }
         }
     }
-    if release(&slot, me) {
+    release(&slot, me, || {
         let _ = tx.send(HostIn::CmdClosed);
-    }
+    });
 }
 
 #[cfg(test)]
@@ -243,12 +250,20 @@ mod tests {
 
     /// A host writes data and then DISCONNECT on the other socket. Every data byte
     /// must reach the inbox before the DISCONNECT line.
+    ///
+    /// Only once the server has accepted the data client: before that, nothing
+    /// tells the command reader that data is on its way. A real host has its data
+    /// connection open long before it has data to send.
     #[test]
     fn disconnect_never_overtakes_earlier_data() {
         let port = HostPort::bind("127.0.0.1", 0, 0).unwrap();
         let mut cmd = TcpStream::connect(port.cmd_addr).unwrap();
         let mut data = TcpStream::connect(port.data_addr).unwrap();
-        thread::sleep(Duration::from_millis(100));
+        let start = Instant::now();
+        while port.data_out.lock().unwrap().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(5), "data client not accepted");
+            thread::sleep(Duration::from_millis(1));
+        }
         let block = vec![0x5a_u8; 1 << 20];
         for round in 0..5 {
             data.write_all(&block).unwrap();
