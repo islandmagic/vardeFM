@@ -27,7 +27,6 @@ cbindgen -c crates/vardefm-ffi/cbindgen.toml -o crates/vardefm-ffi/include/CVard
 VfmConfig cfg;
 vfm_config_default(&cfg);
 cfg.decode_threads = 1;   /* decode on the calling thread */
-cfg.detector = VFM_DETECTOR_MATCHED_FILTER;  /* optional; see docs/RADIO.md */
 
 VfmCallbacks cbs = {
     .tx_audio = on_tx_audio,   /* one burst, 48 kHz mono float */
@@ -54,6 +53,11 @@ vfm_advance(m, n);                    /* keep the clock running */
 
 vfm_free(m);
 ```
+
+`cfg.detector` chooses how the receiver finds bursts: `VFM_DETECTOR_SCHMIDL_COX`, the
+default, or `VFM_DETECTOR_MATCHED_FILTER`, which finds weaker bursts in narrow mode
+([RADIO.md](RADIO.md#burst-detector)). Other values are reserved, and `vfm_new` refuses
+them.
 
 ### Threads
 

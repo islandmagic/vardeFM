@@ -96,6 +96,11 @@ pub struct SimPair {
     handle: Option<JoinHandle<()>>,
 }
 
+/// The modem every station of the pair shares.
+fn shared_modem(cfg: &SimPairConfig, params: OfdmParams) -> Arc<Modem> {
+    Arc::new(Modem::new(params, cfg.txdelay_s).with_detector(cfg.detector))
+}
+
 impl SimPair {
     pub fn start(cfg: SimPairConfig) -> io::Result<Self> {
         let params = OfdmParams::by_name(&cfg.mode)
@@ -128,7 +133,7 @@ impl SimPair {
         if let Some(dir) = &cfg.record {
             std::fs::create_dir_all(dir)?;
         }
-        let modem = Arc::new(Modem::new(params, cfg.txdelay_s).with_detector(cfg.detector));
+        let modem = shared_modem(&cfg, params);
         let link = LinkConfig { hop_margin_s: cfg.hop_margin_s, ..LinkConfig::default() };
         let count = cfg.digis.len() + 2;
         let seed = cfg.seed as u32 * 2;
@@ -397,4 +402,18 @@ fn write_wav(path: &std::path::Path, fs: u32, samples: &[f32]) -> Result<(), hou
         w.write_sample((v.clamp(-1.0, 1.0) * 32767.0) as i16)?;
     }
     w.finalize()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stations_share_a_modem_with_the_configured_detector() {
+        for detector in Detector::ALL {
+            let cfg = SimPairConfig { detector, ..SimPairConfig::default() };
+            let modem = shared_modem(&cfg, OfdmParams::narrow());
+            assert_eq!(modem.ofdm.detector(), detector);
+        }
+    }
 }

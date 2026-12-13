@@ -592,21 +592,42 @@ mod tests {
         Cli::command().debug_assert();
     }
 
-    fn rx_wav_detector(extra: &[&str]) -> Result<Detector, clap::Error> {
-        let args = ["vardefm", "rx-wav", "--in", "x.wav"].iter().chain(extra);
-        match Cli::try_parse_from(args)?.cmd {
-            Cmd::RxWav { det, .. } => Ok(det.detector),
-            _ => unreachable!("parsed rx-wav"),
-        }
+    /// The detector `args` (after `vardefm`) choose, for every command that takes one.
+    fn detector_of(args: &[&str]) -> Result<Detector, clap::Error> {
+        let det = match Cli::try_parse_from(["vardefm"].iter().chain(args))?.cmd {
+            Cmd::Sim { det, .. }
+            | Cmd::Sweep { det, .. }
+            | Cmd::RxWav { det, .. }
+            | Cmd::Modem { det, .. }
+            | Cmd::Bench { det, .. }
+            | Cmd::Monitor { det, .. }
+            | Cmd::Decode { det, .. }
+            | Cmd::SimPair { det, .. } => det,
+            _ => panic!("{args:?} takes no --detector"),
+        };
+        Ok(det.detector)
     }
 
     #[test]
     fn detector_flag_defaults_to_schmidl_cox_and_takes_every_name() {
-        assert_eq!(rx_wav_detector(&[]).unwrap(), Detector::SchmidlCox);
-        for d in Detector::ALL {
-            assert_eq!(rx_wav_detector(&["--detector", d.name()]).unwrap(), d);
+        let commands: [&[&str]; 8] = [
+            &["sim"],
+            &["sweep"],
+            &["rx-wav", "--in", "x.wav"],
+            &["modem"],
+            &["bench"],
+            &["monitor"],
+            &["decode", "--in", "x.wav"],
+            &["sim-pair"],
+        ];
+        for cmd in commands {
+            assert_eq!(detector_of(cmd).unwrap(), Detector::SchmidlCox, "{cmd:?}");
+            for d in Detector::ALL {
+                let args: Vec<&str> = cmd.iter().copied().chain(["--detector", d.name()]).collect();
+                assert_eq!(detector_of(&args).unwrap(), d, "{args:?}");
+            }
+            let args: Vec<&str> = cmd.iter().copied().chain(["--detector", "xx"]).collect();
+            assert_eq!(detector_of(&args).unwrap_err().kind(), clap::error::ErrorKind::InvalidValue, "{args:?}");
         }
-        let err = rx_wav_detector(&["--detector", "xx"]).unwrap_err();
-        assert_eq!(err.kind(), clap::error::ErrorKind::InvalidValue);
     }
 }

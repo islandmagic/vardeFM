@@ -71,8 +71,10 @@ impl Report {
 
 #[derive(Clone, Debug)]
 pub struct EngineConfig {
+    /// `narrow` or `wide`. Only [`RadioEngine::open`] reads it, to build the modem.
     pub mode: String,
-    /// Leader before each burst (radio key-up time plus margin).
+    /// Leader before each burst (radio key-up time plus margin). Only
+    /// [`RadioEngine::open`] reads it, to build the modem.
     pub txdelay_s: f32,
     /// PTT held after the last sample leaves the sink.
     pub txtail_s: f32,
@@ -204,7 +206,9 @@ impl<S: AudioSink> RadioEngine<S> {
 
     /// An engine set up as `cfg` asks: the link's limits and hop margin, gain, logging
     /// and the digipeater's call signs. Fails if `cfg` does not pass [`EngineConfig::check`],
-    /// or if `modem` finds bursts with another detector than `cfg.detector`.
+    /// or if `modem` finds bursts with another detector than `cfg.detector`. `modem`'s
+    /// mode and leader are taken as they are: `cfg.mode` and `cfg.txdelay_s` are not
+    /// checked against them.
     pub fn from_config(
         cfg: &EngineConfig,
         modem: Arc<Modem>,
