@@ -581,3 +581,32 @@ fn at_least_one(s: &str) -> Result<usize, String> {
         Err(e) => Err(e.to_string()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn cli_definition_is_valid() {
+        Cli::command().debug_assert();
+    }
+
+    fn rx_wav_detector(extra: &[&str]) -> Result<Detector, clap::Error> {
+        let args = ["vardefm", "rx-wav", "--in", "x.wav"].iter().chain(extra);
+        match Cli::try_parse_from(args)?.cmd {
+            Cmd::RxWav { det, .. } => Ok(det.detector),
+            _ => unreachable!("parsed rx-wav"),
+        }
+    }
+
+    #[test]
+    fn detector_flag_defaults_to_schmidl_cox_and_takes_every_name() {
+        assert_eq!(rx_wav_detector(&[]).unwrap(), Detector::SchmidlCox);
+        for d in Detector::ALL {
+            assert_eq!(rx_wav_detector(&["--detector", d.name()]).unwrap(), d);
+        }
+        let err = rx_wav_detector(&["--detector", "xx"]).unwrap_err();
+        assert_eq!(err.kind(), clap::error::ErrorKind::InvalidValue);
+    }
+}

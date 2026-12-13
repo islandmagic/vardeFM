@@ -69,6 +69,9 @@ const _: () = {
     assert!(VFM_KIND_DATA == Kind::Data as u8);
     assert!(VFM_KIND_DISC == Kind::Disc as u8);
     assert!(VFM_KIND_DISC_ACK == Kind::DiscAck as u8);
+    // `detector` fills padding, so the layout matches a header without it.
+    assert!(mem::offset_of!(VfmConfig, seed) == 20);
+    assert!(mem::size_of::<VfmConfig>() == 24);
 };
 
 /// Configuration for [`vfm_new`].
@@ -415,10 +418,7 @@ pub unsafe extern "C" fn vfm_config_default(cfg: *mut VfmConfig) {
         tx_gain: e.tx_gain,
         max_level: e.max_level,
         decode_threads: 0,
-        detector: match e.detector {
-            Detector::SchmidlCox => VFM_DETECTOR_SCHMIDL_COX,
-            Detector::MatchedFilter => VFM_DETECTOR_MATCHED_FILTER,
-        },
+        detector: detector_code(e.detector),
         seed: 0,
     };
 }
@@ -446,17 +446,25 @@ pub unsafe extern "C" fn vfm_new(cfg: *const VfmConfig, cbs: *const VfmCallbacks
     }
 }
 
+fn detector_code(d: Detector) -> u8 {
+    match d {
+        Detector::SchmidlCox => VFM_DETECTOR_SCHMIDL_COX,
+        Detector::MatchedFilter => VFM_DETECTOR_MATCHED_FILTER,
+    }
+}
+
+fn detector_from(code: u8) -> Option<Detector> {
+    Detector::ALL.into_iter().find(|&d| detector_code(d) == code)
+}
+
 fn new_modem(cfg: VfmConfig, cbs: VfmCallbacks, ctx: *mut c_void) -> io::Result<Box<VfmModem>> {
     let mode = match cfg.mode {
         VFM_MODE_NARROW => "narrow",
         VFM_MODE_WIDE => "wide",
         _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "mode must be narrow or wide")),
     };
-    let detector = match cfg.detector {
-        VFM_DETECTOR_SCHMIDL_COX => Detector::SchmidlCox,
-        VFM_DETECTOR_MATCHED_FILTER => Detector::MatchedFilter,
-        _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "unknown detector")),
-    };
+    let detector =
+        detector_from(cfg.detector).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "unknown detector"))?;
     let eng_cfg = EngineConfig {
         mode: mode.into(),
         txdelay_s: cfg.txdelay_s,
@@ -630,5 +638,20 @@ unsafe fn leave(m: *mut VfmModem) {
     // No reference to the modem is left on the stack: every entry point has returned.
     if free {
         drop(Box::from_raw(m));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detector_codes_name_their_detectors() {
+        assert_eq!(detector_from(VFM_DETECTOR_SCHMIDL_COX), Some(Detector::SchmidlCox));
+        assert_eq!(detector_from(VFM_DETECTOR_MATCHED_FILTER), Some(Detector::MatchedFilter));
+        for d in Detector::ALL {
+            assert_eq!(detector_from(detector_code(d)), Some(d), "{d}");
+        }
+        assert_eq!(detector_from(Detector::ALL.len() as u8), None);
     }
 }

@@ -176,7 +176,8 @@ down if the interface has a trimmer, or ask the other station to raise its
 A watchdog unkeys the radio if a transmission runs 3 s past its expected length.
 
 **Burst detector.** `--detector mf` makes the receiver find bursts with a matched
-filter instead of the default Schmidl-Cox search. It finds weaker bursts, and like
+filter instead of the default Schmidl-Cox search. In narrow mode it finds weak bursts
+that Schmidl-Cox misses; in wide mode the two are close. Like
 Schmidl-Cox it searches above the CTCSS tones, so a radio that passes its tone to the
 audio does not hide them. It changes nothing on the air, so each station chooses for
 itself. `vardefm bench --detector mf` shows what it costs this computer.
