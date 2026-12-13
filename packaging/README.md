@@ -229,6 +229,7 @@ Important options:
 | `--tx-gain <x>` | `1` | Transmit level multiplier, if the sound card volume alone is not enough. |
 | `--in-channel left\|right` | `left` | Which input channel the radio is on. |
 | `--out-channel left\|right\|both` | `both` | Which output channel(s) to send on. |
+| `--detector sc\|mf` | `sc` | How the receiver finds bursts. `mf` (matched filter) finds weaker bursts in narrow mode. Nothing on the air changes, so the other station need not use the same. |
 | `--max-level <0-6>` | `6` | Highest speed level to use. Lower it if `vardefm bench` says the computer is too slow. |
 | `--port <n>` | `8300` | Command port for the program; the data port is this plus one. |
 | `--host <address>` | `127.0.0.1` | Use `0.0.0.0` to accept programs on other computers. Anyone who can reach the port can transmit, so only do this on a trusted network. |

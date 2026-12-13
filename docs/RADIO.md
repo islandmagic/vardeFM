@@ -151,7 +151,7 @@ Run the modem with `--tx-gain 1` (the default), since `--tx-gain` multiplies
 the level you just set. Afterwards check the level on a connect request as in
 step 3.
 
-## 3. Timing options
+## 3. Timing and detector options
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -174,6 +174,15 @@ down if the interface has a trimmer, or ask the other station to raise its
 `--txdelay` above our hang time. `vardefm ptt-test` does nothing with VOX; use
 `vardefm tone` to check that the radio keys.
 A watchdog unkeys the radio if a transmission runs 3 s past its expected length.
+
+### Burst detector
+
+`--detector mf` makes the receiver find bursts with a matched filter instead of the
+default Schmidl-Cox search (`--detector sc`). In narrow mode it finds weak bursts that
+Schmidl-Cox misses; in wide mode the two are close. Like Schmidl-Cox it searches above
+the CTCSS tones, so a radio that passes its tone to the audio does not hide them. It
+changes nothing on the air, so each station chooses for itself.
+`vardefm bench --detector mf` shows what it costs this computer.
 
 ## 4. Slow computers (Raspberry Pi)
 
