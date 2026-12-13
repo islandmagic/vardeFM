@@ -159,7 +159,8 @@ CM108-based USB interface, AIOC, Digirig or SignaLink. Then:
    clean, steady signal. The modem's `--tx-gain` multiplies its output on top of
    this level, so calibrate with `tone` at `--tx-gain 1` (the default). If you run
    the modem with another `--tx-gain`, give `tone` the same value to check the
-   level the modem will send.
+   level the modem will send. Leave `tone --level` at 1: it is relative to the
+   modem's peak, and only lowers the tone on purpose.
 
    Then check it with real modem audio. A connect request is the loudest
    transmission VardeFM makes: slow, robust transmissions go out louder than fast

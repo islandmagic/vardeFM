@@ -70,7 +70,8 @@ your user needs to be in group `gpio` (the default user already is):
    The modem's `--tx-gain` multiplies its output on top of this level, so
    calibrate with `tone` at `--tx-gain 1` (the default). If you run the modem
    with another `--tx-gain`, give `tone` the same value to check the level the
-   modem will send.
+   modem will send. Leave `tone --level` at 1: it is relative to the modem's
+   peak, and only lowers the tone on purpose.
    Without a deviation meter or SDR, start low and raise it until a second
    radio's `monitor` shows a clean, steady level.
    ```powershell

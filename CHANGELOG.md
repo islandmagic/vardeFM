@@ -23,9 +23,9 @@ On-air compatible with 0.3.0 to 0.3.3: only retry timing changed.
   wide mode the two are close. Like Schmidl-Cox it searches above the CTCSS tones.
   Schmidl-Cox stays the default, and nothing on the air changes. (#36, #37, #38, #39,
   #107, #40)
-- **`tone --tx-gain`.** `vardefm tone --tx-gain <x>` sends the tone at `--level`
-  times `<x>`, as `modem --tx-gain` scales the modem audio, so the tone checks the
-  level the modem will send. (#101)
+- **`tone --tx-gain`.** Give `vardefm tone` the same `--tx-gain` as the modem, and
+  the tone peaks where the modem's audio peaks, so it checks the level the modem will
+  send. `tone --level` stays relative to that peak: leave it at 1. (#101)
 
 ### Changed
 - `vardefm_audio::list_devices` returns `DeviceInfo` (name and id) instead of plain
