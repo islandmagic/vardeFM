@@ -24,6 +24,12 @@ On-air compatible with 0.3.0 to 0.3.3: only retry timing changed.
   `--tx-gain` while sending `tone`, which had no effect. (#98)
 
 ### Fixed
+- **DISCONNECT waits for earlier data correctly after the data port reconnects or
+  fails.** Before DISCONNECT is passed on, the server checks that all data the host
+  sent first has arrived. After the host reconnected the data port, the old
+  connection could mark the port as unused, so the check was skipped and DISCONNECT
+  could overtake data. After a failed write to the data client, the port stayed
+  marked as in use, so every DISCONNECT waited the full 500 ms limit.
 - **Both ends sending at the same moment no longer lose the session.** A station that
   keys up is heard as a busy channel only about half a second later. When both ends of
   a direct session started a burst within that time, both retried after the same wait

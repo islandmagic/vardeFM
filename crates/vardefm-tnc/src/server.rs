@@ -72,6 +72,7 @@ pub struct HostPort {
     pub inbox: Receiver<HostIn>,
     cmd_out: Slot,
     data_out: Slot,
+    sync: Arc<DataSync>,
     stop: Arc<AtomicBool>,
 }
 
@@ -93,6 +94,7 @@ impl HostPort {
             inbox,
             cmd_out: Arc::default(),
             data_out: Arc::default(),
+            sync: sync.clone(),
             stop: stop.clone(),
         };
         spawn_acceptor(cmd, port.cmd_out.clone(), tx.clone(), stop.clone(), sync.clone(), true);
@@ -102,11 +104,13 @@ impl HostPort {
 
     /// Send one line to the command client (a CR is appended).
     pub fn send_line(&self, line: &str) {
-        write_to(&self.cmd_out, format!("{line}\r").as_bytes());
+        write_to(&self.cmd_out, format!("{line}\r").as_bytes(), || {});
     }
 
     pub fn send_data(&self, data: &[u8]) {
-        write_to(&self.data_out, data);
+        // The reader of a dropped client no longer owns the slot, so it will not
+        // clear `connected` itself.
+        write_to(&self.data_out, data, || self.sync.connected.store(false, Ordering::Release));
     }
 
     pub fn shutdown(&self) {
@@ -125,11 +129,13 @@ impl Drop for HostPort {
     }
 }
 
-fn write_to(slot: &Slot, bytes: &[u8]) {
+/// On a write error, drop the client and run `on_drop` while holding the slot lock.
+fn write_to(slot: &Slot, bytes: &[u8], on_drop: impl FnOnce()) {
     let mut guard = slot.lock().unwrap();
     if let Some(s) = guard.as_mut() {
         if s.write_all(bytes).is_err() {
             *guard = None;
+            on_drop();
         }
     }
 }
@@ -154,7 +160,9 @@ fn spawn_acceptor(
                     {
                         let mut guard = slot.lock().unwrap();
                         // Under the slot lock, so a data client in the slot is always
-                        // `connected` and a replaced reader cannot clear the flag after this.
+                        // `connected`. A replaced reader cannot clear the flag after this
+                        // because `release` checks, under the same lock, that the slot
+                        // still holds its own client.
                         if !is_cmd {
                             sync.connected.store(true, Ordering::Release);
                         }
