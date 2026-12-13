@@ -218,9 +218,14 @@ enum Cmd {
         ptt: String,
         #[arg(long, default_value_t = 1000.0)]
         freq: f32,
-        /// Amplitude, 0..1 (1.0 = full scale = the modem's peak level)
+        /// Tone level relative to the modem's peak, 0..1. Leave at 1; lower only for a quieter
+        /// tone on purpose (0.5 = 6 dB below the modem's peaks)
         #[arg(long, default_value_t = 1.0)]
         level: f32,
+        /// Give the same value as `modem --tx-gain`: the tone then peaks where the modem's audio
+        /// peaks. The tone goes out at level x tx-gain
+        #[arg(long, default_value_t = 1.0)]
+        tx_gain: f32,
         #[arg(long, default_value_t = 10.0)]
         seconds: f32,
     },
@@ -463,8 +468,9 @@ fn main() {
         }
         Cmd::Devices => radio_cmds::devices().unwrap_or_else(|m| die(&m)),
         Cmd::PttTest { ptt, seconds } => radio_cmds::ptt_test(&ptt, seconds).unwrap_or_else(|m| die(&m)),
-        Cmd::Tone { audio_out, out_channel, ptt, freq, level, seconds } => {
-            radio_cmds::tone(audio_out.as_deref(), out_channel, &ptt, freq, level, seconds).unwrap_or_else(|m| die(&m))
+        Cmd::Tone { audio_out, out_channel, ptt, freq, level, tx_gain, seconds } => {
+            radio_cmds::tone(audio_out.as_deref(), out_channel, &ptt, freq, level, tx_gain, seconds)
+                .unwrap_or_else(|m| die(&m))
         }
         Cmd::Monitor { audio_in, in_channel, mode, det } => {
             radio_cmds::monitor(audio_in.as_deref(), in_channel, &mode, det.detector).unwrap_or_else(|m| die(&m))

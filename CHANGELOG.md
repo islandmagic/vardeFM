@@ -23,6 +23,9 @@ On-air compatible with 0.3.0 to 0.3.3: only retry timing changed.
   wide mode the two are close. Like Schmidl-Cox it searches above the CTCSS tones.
   Schmidl-Cox stays the default, and nothing on the air changes. (#36, #37, #38, #39,
   #107, #40)
+- **`tone --tx-gain`.** Give `vardefm tone` the same `--tx-gain` as the modem, and
+  the tone peaks where the modem's audio peaks, so it checks the level the modem will
+  send. `tone --level` stays relative to that peak: leave it at 1. (#101)
 
 ### Changed
 - `vardefm_audio::list_devices` returns `DeviceInfo` (name and id) instead of plain
@@ -62,6 +65,11 @@ On-air compatible with 0.3.0 to 0.3.3: only retry timing changed.
   older versions at the other end; the full effect needs the called station to have
   it, and with a second session on the channel, every station. See
   [docs/PROTOCOL.md](docs/PROTOCOL.md) section 3.2. (#76, thanks @ar3077 and @mustig)
+- **`tone` checks its arguments before keying the radio.** It refuses a negative or
+  non-finite `--level` or `--tx-gain` or their product, a `--freq` that is not above
+  0 and below 24 kHz, and a `--seconds` shorter than one sample or longer than 600.
+  Before, such values sent silence, NaN samples or an aliased tone, or keyed the
+  radio with no audio. Long tones also no longer pick up phase noise. (#101)
 
 ## [0.3.3] - 2026-12-06
 
