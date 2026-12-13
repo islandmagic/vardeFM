@@ -25,7 +25,7 @@ On-air compatible with 0.3.0 to 0.3.3: only retry timing changed.
   #107, #40)
 - **`tone --tx-gain`.** `vardefm tone --tx-gain <x>` sends the tone at `--level`
   times `<x>`, as `modem --tx-gain` scales the modem audio, so the tone checks the
-  level the modem will send. Before, `tone` had no such option.
+  level the modem will send. (#101)
 
 ### Changed
 - `vardefm_audio::list_devices` returns `DeviceInfo` (name and id) instead of plain
@@ -66,9 +66,10 @@ On-air compatible with 0.3.0 to 0.3.3: only retry timing changed.
   it, and with a second session on the channel, every station. See
   [docs/PROTOCOL.md](docs/PROTOCOL.md) section 3.2. (#76, thanks @ar3077 and @mustig)
 - **`tone` checks its arguments before keying the radio.** It refuses a negative or
-  non-finite `--level` or `--tx-gain`, a `--freq` that is not above 0 and below
-  24 kHz, and a `--seconds` that is not above 0 and at most 600. Before, such values
-  sent silence, NaN samples or an aliased tone, or keyed the radio with no audio.
+  non-finite `--level` or `--tx-gain` or their product, a `--freq` that is not above
+  0 and below 24 kHz, and a `--seconds` shorter than one sample or longer than 600.
+  Before, such values sent silence, NaN samples or an aliased tone, or keyed the
+  radio with no audio. Long tones also no longer pick up phase noise. (#101)
 
 ## [0.3.3] - 2026-12-06
 

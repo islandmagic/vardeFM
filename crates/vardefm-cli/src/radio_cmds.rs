@@ -94,7 +94,12 @@ fn tone_amplitude(level: f32, tx_gain: f32) -> Result<f32, String> {
             return Err(format!("{name} must be 0 or more"));
         }
     }
-    Ok(level * tx_gain)
+    let amplitude = level * tx_gain;
+    if amplitude.is_finite() {
+        Ok(amplitude)
+    } else {
+        Err("--level x --tx-gain is too large".into())
+    }
 }
 
 /// Refuses a tone frequency the sound card cannot play (0 Hz up to Nyquist, both excluded).
@@ -110,13 +115,22 @@ fn check_freq(freq: f32) -> Res {
 /// Longest tone, seconds. The whole tone is built in memory first (600 s is about 110 MB).
 const MAX_TONE_S: f32 = 600.0;
 
-/// Refuses a tone length that would key the radio with no audio, or not fit in memory.
-fn check_seconds(seconds: f32) -> Res {
-    if seconds.is_finite() && seconds > 0.0 && seconds <= MAX_TONE_S {
-        Ok(())
+/// The tone's length in samples. Refuses a length that would key the radio with no audio, or not
+/// fit in memory.
+fn tone_samples(seconds: f32) -> Result<usize, String> {
+    let n = if seconds.is_finite() && seconds <= MAX_TONE_S { (seconds * RATE as f32) as usize } else { 0 };
+    if n > 0 {
+        Ok(n)
     } else {
-        Err(format!("--seconds must be above 0 and at most {MAX_TONE_S}"))
+        Err(format!("--seconds must be at least one sample (1/{RATE} s) and at most {MAX_TONE_S}"))
     }
+}
+
+/// Sample `i` of the tone. The phase is reduced in f64: in f32, `i` and the angle lose whole
+/// fractions of a cycle long before the 600 s limit (28.8 M samples).
+fn tone_sample(i: usize, freq: f32, amplitude: f32) -> f32 {
+    let cycles = (freq as f64 * i as f64 / RATE as f64).fract();
+    amplitude * (std::f64::consts::TAU * cycles).sin() as f32
 }
 
 /// The amplitude in dBFS, or "silence" for 0.
@@ -139,7 +153,7 @@ pub fn tone(
     seconds: f32,
 ) -> Res {
     check_freq(freq)?;
-    check_seconds(seconds)?;
+    let n = tone_samples(seconds)?;
     let level = tone_amplitude(level, tx_gain)?;
     let spec: PttSpec = spec.parse()?;
     let stop = stop_flag();
@@ -147,13 +161,11 @@ pub fn tone(
     let mut out = open_output(audio_out, channel).map_err(e)?;
     println!("Tone {freq} Hz at {} on '{}' for {seconds} s, PTT {}", dbfs_label(level), out.name, ptt.describe());
     if level > 1.0 {
-        println!("Warning: level x tx-gain is above full scale; the tone will clip.");
+        eprintln!("Warning: level x tx-gain is above full scale; the tone will clip.");
     }
     println!("Set the sound card or radio level so this tone gives full FM deviation:");
     println!("about 2.5 kHz on the mic input (narrow) or 3 kHz on the data port (wide).");
-    let n = (seconds * RATE as f32) as usize;
-    let audio: Vec<f32> =
-        (0..n).map(|i| level * (2.0 * std::f32::consts::PI * freq * i as f32 / RATE as f32).sin()).collect();
+    let audio: Vec<f32> = (0..n).map(|i| tone_sample(i, freq, level)).collect();
     ptt.set(true).map_err(e)?;
     let end = out.play(&audio);
     while out.consumed() < end && !stop.load(Ordering::Relaxed) {
@@ -228,20 +240,30 @@ pub fn decode(path: &str, mode: &str, detector: Detector) -> Res {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_freq, check_seconds, dbfs_label, tone_amplitude, MAX_TONE_S};
+    use super::{check_freq, dbfs_label, tone_amplitude, tone_sample, tone_samples, MAX_TONE_S};
 
     #[test]
     fn seconds_must_give_some_audio_and_fit_in_memory() {
-        assert!(check_seconds(10.0).is_ok());
-        assert!(check_seconds(MAX_TONE_S).is_ok());
-        for bad in [0.0, -1.0, f32::NAN, f32::INFINITY, MAX_TONE_S + 1.0] {
-            assert!(check_seconds(bad).is_err(), "{bad} accepted");
+        assert_eq!(tone_samples(10.0), Ok(480_000));
+        assert_eq!(tone_samples(MAX_TONE_S), Ok(28_800_000));
+        for bad in [0.0, 1e-6, -1.0, f32::NAN, f32::INFINITY, MAX_TONE_S + 1.0] {
+            assert!(tone_samples(bad).is_err(), "{bad} accepted");
+        }
+    }
+
+    #[test]
+    fn tone_stays_clean_at_the_end_of_a_long_tone() {
+        // 1 kHz at 48 kHz repeats every 48 samples, so the exact value needs no large angle.
+        for i in [28_799_990, 28_799_999] {
+            let exact = (std::f64::consts::TAU * (i % 48) as f64 / 48.0).sin() as f32;
+            assert!((tone_sample(i, 1000.0, 1.0) - exact).abs() < 1e-6, "sample {i}");
         }
     }
 
     #[test]
     fn freq_must_be_playable() {
         assert!(check_freq(1000.0).is_ok());
+        assert!(check_freq(23999.0).is_ok());
         for bad in [0.0, -1.0, f32::NAN, f32::INFINITY, 24000.0] {
             assert!(check_freq(bad).is_err(), "{bad} accepted");
         }
@@ -263,5 +285,6 @@ mod tests {
     fn bad_levels_are_refused() {
         assert!(tone_amplitude(1.0, -0.1).unwrap_err().contains("--tx-gain"));
         assert!(tone_amplitude(f32::NAN, 1.0).unwrap_err().contains("--level"));
+        assert!(tone_amplitude(1e30, 1e30).is_err());
     }
 }
