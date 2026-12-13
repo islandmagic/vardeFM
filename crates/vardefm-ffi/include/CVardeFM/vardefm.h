@@ -60,7 +60,9 @@ typedef struct VfmConfig {
   // 0 = one decode thread per CPU core; 1 = decode on the calling thread.
   uint8_t decode_threads;
   // How the receiver finds bursts: one of the `VFM_DETECTOR_*` values. Nothing on
-  // the air depends on it.
+  // the air depends on it. Other values are reserved for future detectors (such as
+  // both at once); `vfm_new` refuses them. 0 is Schmidl-Cox, so a zero-filled
+  // config gets the default.
   uint8_t detector;
   // 0 = pick a random seed; any other value is used as-is.
   uint32_t seed;

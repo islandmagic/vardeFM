@@ -141,7 +141,7 @@ pub fn monitor(audio_in: Option<&str>, channel: Channel, mode: &str, detector: D
     let mut rx = receiver(mode, detector)?;
     let input = open_input(audio_in, channel).map_err(e)?;
     let stop = stop_flag();
-    println!("Listening on '{}' ({} Hz). Ctrl-C to stop.", input.name, input.device_rate);
+    println!("Listening on '{}' ({} Hz), detector {detector}. Ctrl-C to stop.", input.name, input.device_rate);
     println!("Aim for received modem audio peaks around -6 dBFS, never at 0 dBFS (clipping).");
     let mut meter = LevelMeter::new(RATE as usize / 2);
     let mut pos = 0u64;

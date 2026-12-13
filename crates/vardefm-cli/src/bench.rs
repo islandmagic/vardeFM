@@ -132,9 +132,9 @@ pub fn bench(modes: &[&str], threads: Option<usize>, detector: Detector) -> Resu
         let idle: Vec<String> = Detector::ALL
             .iter()
             .map(|&d| {
-                let m = with(d);
+                let m = if d == detector { modem.clone() } else { with(d) };
                 let load = (0..3).map(|_| run(&m, &empty).load).fold(f64::INFINITY, f64::min);
-                format!("{d} {:.1}%", 100.0 * load)
+                format!("{d} {:.1} %", 100.0 * load)
             })
             .collect();
 
