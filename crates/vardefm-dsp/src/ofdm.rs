@@ -870,7 +870,7 @@ impl Ofdm {
             noise_var,
             symbol_noise_scale: scale,
             snr_db: -10.0 * (mean_var * mean_scale.max(1.0)).max(1e-6).log10(),
-            end: b_start + nsym * l as usize + n,
+            end: b_start + nsym * self.p.symbol_len() + n,
         })
     }
 

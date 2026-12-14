@@ -70,6 +70,11 @@ On-air compatible with 0.3.0 to 0.3.3: only retry timing changed.
   0 and below 24 kHz, and a `--seconds` shorter than one sample or longer than 600.
   Before, such values sent silence, NaN samples or an aliased tone, or keyed the
   radio with no audio. Long tones also no longer pick up phase noise. (#101)
+- **A burst that starts right after another is received.** The receiver placed the end
+  of each burst about one OFDM symbol too late (24 ms in narrow mode) and only searched
+  for the next burst from there, so it missed a burst that started within that time.
+  The end it reports (`RxBurst::end_sample`, the time `vardefm` prints for a burst) is
+  now where the burst ends. (#112)
 
 ## [0.3.3] - 2026-12-06
 
