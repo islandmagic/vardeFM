@@ -48,6 +48,8 @@ impl Fading {
 
     /// Complex gain for `n` samples at `fs`, seeded by `seed`.
     pub fn gains(&self, fs: f32, n: usize, seed: u64) -> Vec<Complex32> {
+        // Above fs/2 the Doppler would alias to a slower fade without notice.
+        assert!(self.doppler_hz < fs / 2.0, "fading Doppler {} Hz: must be below fs/2", self.doppler_hz);
         // Its own generator, so the noise samples do not change when fading is enabled.
         let mut rng = StdRng::seed_from_u64(seed ^ 0xFAD1_9000_0000_0001);
         let mut uniform = |scale: f64| rng.gen::<f64>() * scale;
@@ -85,7 +87,8 @@ impl fmt::Display for Fading {
         if self.k_factor <= 0.0 {
             write!(f, "rayleigh:{}", self.doppler_hz)
         } else {
-            write!(f, "rician:{}:{}", self.doppler_hz, 10.0 * self.k_factor.log10())
+            // K dB to 0.01 dB, so that K = 6 dB prints as 6, not as its f32 round trip.
+            write!(f, "rician:{}:{}", self.doppler_hz, (1000.0 * self.k_factor.log10()).round() / 100.0)
         }
     }
 }
@@ -246,13 +249,13 @@ pub fn transmit(cfg: &FmChannelConfig, audio: &[f32]) -> Vec<f32> {
     let normal = Normal::new(0.0f32, 1.0).unwrap();
     let mut phase = 0f32;
     let k = 2.0 * PI * cfg.deviation_hz / fs;
-    let fade = cfg.fading.map(|f| f.gains(fs, total, cfg.seed));
+    let fade = cfg.fading.map(|f| f.gains(fs, carrier.len(), cfg.seed));
     let rf: Vec<Complex32> = (0..total)
         .map(|i| {
             let mut z = if carrier.contains(&i) {
                 phase = (phase + k * tx_audio[i]) % (2.0 * PI);
                 let z = Complex32::from_polar(1.0, phase);
-                fade.as_ref().map_or(z, |g| z * g[i])
+                fade.as_ref().map_or(z, |g| z * g[i - carrier.start])
             } else {
                 Complex32::new(0.0, 0.0)
             };
@@ -436,10 +439,36 @@ mod tests {
     }
 
     #[test]
+    fn fading_leaves_the_noise_unchanged() {
+        // After the carrier ends, both channels carry the same noise samples. Only the
+        // receive filters' memory of the carrier differs, and it has decayed by 0.5 s.
+        let tone: Vec<f32> = (0..24_000).map(|i| 0.3 * (2.0 * PI * 1000.0 * i as f32 / 48_000.0).sin()).collect();
+        let plain = FmChannelConfig {
+            cnr_db: Some(15.0),
+            squelch_tail_s: 1.0,
+            trail_silence_s: 1.0,
+            ..FmChannelConfig::narrow()
+        };
+        let faded = FmChannelConfig { fading: Some(Fading::rayleigh(20.0)), ..plain.clone() };
+        let (a, b) = (transmit(&faded, &tone), transmit(&plain, &tone));
+        let end = (plain.lead_silence_s * plain.fs) as usize + tone.len();
+        let (a, b) = (&a[end + 24_000..end + 48_000], &b[end + 24_000..end + 48_000]);
+        let err = a.iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum::<f32>() / b.iter().map(|y| y * y).sum::<f32>();
+        assert!(err < 1e-3, "relative error {err}");
+    }
+
+    #[test]
+    #[should_panic(expected = "fs/2")]
+    fn aliased_doppler_is_refused() {
+        Fading::rayleigh(30_000.0).gains(48_000.0, 10, 1);
+    }
+
+    #[test]
     fn fading_spec_parses() {
         assert_eq!("rayleigh:20".parse::<Fading>(), Ok(Fading::rayleigh(20.0)));
         let f: Fading = "rician:5:6".parse().unwrap();
         assert!((f.k_factor - 3.98).abs() < 0.01);
+        assert_eq!(f.to_string(), "rician:5:6");
         assert_eq!(f.to_string().parse::<Fading>().map(|g| (g.k_factor - f.k_factor).abs() < 1e-4), Ok(true));
         assert!("rayleigh".parse::<Fading>().is_err());
         assert!("rician:5".parse::<Fading>().is_err());

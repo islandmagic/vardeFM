@@ -61,8 +61,9 @@ use vardefm_modem::{Burst, Header, Kind, Modem, FLAG_ROUTED, FLAG_UP, LEVELS};
 /// or negative; level 0's is never used.
 ///
 /// Checked against Rayleigh fading at 5, 20 and 80 Hz Doppler (the `fading_table`
-/// benchmark): a fade lowers the reported SNR of the burst it hits, so every failed
-/// burst still reported less than its level's threshold. No fading margin is needed.
+/// benchmark, 8 bursts per point): a fade lowers the reported SNR of the burst it hits,
+/// so every burst with a failed codeword reported less than its level's threshold.
+/// This does not show that the next burst's level is right under slow fading.
 pub const SNR_THRESHOLDS_DB: [f32; 7] = [-2.0, 1.5, 4.5, 7.0, 11.0, 15.0, 18.0];
 const SNR_MARGIN_DB: f32 = 1.0;
 

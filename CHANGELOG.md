@@ -31,7 +31,7 @@ On-air compatible with 0.3.0 to 0.3.3: only retry timing changed.
   carrier before the IF filter. `vardefm sim`, `sweep` and `sim-pair` take
   `--fading rayleigh:<Doppler Hz>` or `--fading rician:<Doppler Hz>:<K dB>`, and the
   `fading_table` benchmark runs the level table at 5, 20 and 80 Hz Doppler. Simulator
-  only: nothing on the air changes.
+  only: nothing on the air changes. (#114)
 
 ### Changed
 - `vardefm_audio::list_devices` returns `DeviceInfo` (name and id) instead of plain
