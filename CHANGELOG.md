@@ -26,6 +26,12 @@ On-air compatible with 0.3.0 to 0.3.3: only retry timing changed.
 - **`tone --tx-gain`.** Give `vardefm tone` the same `--tx-gain` as the modem, and
   the tone peaks where the modem's audio peaks, so it checks the level the modem will
   send. `tone --level` stays relative to that peak: leave it at 1. (#101)
+- **Fading in the FM channel simulator.** `FmChannelConfig::fading` applies Rayleigh or
+  Rician flat fading (sum-of-sinusoids, Clarke spectrum, seeded like the noise) to the
+  carrier before the IF filter. `vardefm sim`, `sweep` and `sim-pair` take
+  `--fading rayleigh:<Doppler Hz>` or `--fading rician:<Doppler Hz>:<K dB>`, and the
+  `fading_table` benchmark runs the level table at 5, 20 and 80 Hz Doppler. Simulator
+  only: nothing on the air changes.
 
 ### Changed
 - `vardefm_audio::list_devices` returns `DeviceInfo` (name and id) instead of plain
