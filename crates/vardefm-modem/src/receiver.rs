@@ -147,8 +147,7 @@ impl Receiver {
     }
 
     /// Level of the burst whose preamble B body starts at `b`, from the start of
-    /// preamble A to the end of its last data symbol. `Frame::end` lies about a
-    /// symbol later (the receiver's look-ahead), where a squelch tail could land.
+    /// preamble A to the end of its last data symbol (`Frame::end`).
     fn burst_level(&self, b: usize, nsym: usize) -> AudioLevel {
         let p = &self.modem.ofdm.p;
         let l = p.symbol_len();
