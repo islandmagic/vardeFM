@@ -378,6 +378,43 @@ fn burst_level_ignores_a_squelch_pop_after_the_burst() {
     }
 }
 
+#[test]
+fn end_sample_is_where_the_burst_ends() {
+    for mode in ["narrow", "wide"] {
+        let m = modem(mode);
+        let mut ack = burst(0, 0, 7);
+        ack.header.kind = Kind::DiscAck;
+        for b in [burst(2, 1, 6), ack] {
+            let start = 9600;
+            let mut audio = vec![0.0; start];
+            audio.extend(m.modulate(&b));
+            let end = audio.len() as u64;
+            let got = receive(&mut Receiver::new(m.clone()), &audio);
+            assert_eq!(got.len(), 1, "{mode}");
+            // The timing estimate may put the symbols up to ncp/2 off.
+            let (at, slack) = (got[0].end_sample, (m.ofdm.p.ncp / 2) as u64);
+            assert!(at.abs_diff(end) <= slack, "{mode}: ends at {at}, sent until {end}");
+        }
+    }
+}
+
+#[test]
+fn a_burst_two_cyclic_prefixes_after_another_is_received() {
+    for mode in ["narrow", "wide"] {
+        for detector in Detector::ALL {
+            let m = modem_without_leader(mode, detector);
+            let (b1, b2) = (burst(2, 1, 11), burst(1, 1, 12));
+            let mut audio = vec![0.0; 10_000];
+            audio.extend(m.modulate(&b1));
+            audio.extend(vec![0.0; 2 * m.ofdm.p.ncp]);
+            audio.extend(m.modulate(&b2));
+            let got = receive(&mut Receiver::new(m.clone()), &audio);
+            let headers: Vec<Header> = got.iter().map(|g| g.header).collect();
+            assert_eq!(headers, [b1.header, b2.header], "{mode} {detector}");
+        }
+    }
+}
+
 /// `rms` sine at `f` Hz, `n` samples starting at `phase`.
 fn sine(f: f32, rms: f32, n: usize, phase: f32) -> Vec<f32> {
     let w = 2.0 * std::f32::consts::PI * f / 48_000.0;
