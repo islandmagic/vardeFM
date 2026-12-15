@@ -153,16 +153,65 @@ fn the_status_answer_fits_the_shared_schema_with_vfm_events_kept_apart() {
 }
 
 #[test]
-fn floats_that_are_not_finite_go_out_as_0() {
+fn floats_that_are_not_finite_are_left_out_and_read_back_as_nan() {
     let rx = VfmBurstRx { snr_db: f32::NAN, peak_dbfs: f32::NEG_INFINITY, ..VfmBurstRx::default() };
     let json = wire(ApiEvent::VfmBurstRx(rx));
-    assert_eq!((json["snr_db"].as_f64(), json["peak_dbfs"].as_f64()), (Some(0.0), Some(0.0)));
-    assert!(validator(VFM_EVENTS).is_valid(&json));
+    assert!(json.get("snr_db").is_none() && json.get("peak_dbfs").is_none(), "{json}");
+    assert!(validator(VFM_EVENTS).is_valid(&json), "{json}");
+    let ApiEvent::VfmBurstRx(back) = serde_json::from_value::<Envelope>(json).unwrap().event else {
+        panic!("not a VfmBurstRx");
+    };
+    assert!(back.snr_db.is_nan() && back.peak_dbfs.is_nan());
 
-    let status = Status { cpu: f32::INFINITY, tap_cpu: f32::NAN, ..Status::default() };
+    let tx = VfmBurstTx { air_s: f32::INFINITY, ..VfmBurstTx::default() };
+    let json = wire(ApiEvent::VfmBurstTx(tx));
+    assert!(json.get("air_s").is_none(), "{json}");
+    assert!(validator(VFM_EVENTS).is_valid(&json), "{json}");
+
+    let status = Status { cpu: f32::INFINITY, tap_cpu: f32::NAN, resample_cpu: f32::NEG_INFINITY, ..Status::default() };
     let json = wire(ApiEvent::Status(status));
-    assert_eq!(json["cpu"], 0.0);
+    for key in ["cpu", "tap_cpu", "resample_cpu"] {
+        assert!(json.get(key).is_none(), "{key} in {json}");
+    }
     assert!(validator(SHARED_ENVELOPE).is_valid(&json), "{json}");
+    let ApiEvent::Status(back) = serde_json::from_value::<Envelope>(json).unwrap().event else {
+        panic!("not a Status");
+    };
+    assert!(back.cpu.is_nan() && back.tap_cpu.is_nan() && back.resample_cpu.is_nan());
+
+    // A finite 0 is still sent: only a value that is not a number is left out.
+    assert_eq!(wire(ApiEvent::Status(Status::default()))["cpu"], 0.0);
+}
+
+/// Every [`LinkState`] this version sends.
+fn sent_link_states() -> [LinkState; 5] {
+    use LinkState::*;
+    // No wildcard: a new state stops this compiling until it is sorted in here.
+    match Idle {
+        Idle | Listening | Connecting | Connected | Disconnecting | Unknown => {}
+    }
+    [Idle, Listening, Connecting, Connected, Disconnecting]
+}
+
+#[test]
+fn every_link_state_sent_is_one_both_schemas_list() {
+    for schema in [SHARED_ENVELOPE, SHARED_STATUS] {
+        let root: Value = serde_json::from_str(schema).unwrap();
+        let branches = root["$defs"]["LinkState"]["oneOf"].as_array().unwrap();
+        let consts: Vec<&Value> = branches.iter().filter_map(|b| b.get("const")).collect();
+        let open = branches.iter().find_map(|b| b.get("not")).unwrap()["enum"].as_array().unwrap();
+        let sent: Vec<Value> = sent_link_states().iter().map(|s| serde_json::to_value(s).unwrap()).collect();
+        assert_eq!(consts, sent.iter().collect::<Vec<_>>(), "listed states");
+        assert_eq!(open, &sent, "states the open branch excludes");
+    }
+}
+
+#[test]
+fn an_unknown_link_state_is_never_sent() {
+    assert!(serde_json::to_value(LinkState::Unknown).is_err());
+    let status =
+        Status { link: Some(LinkStatus { state: LinkState::Unknown, ..LinkStatus::default() }), ..Status::default() };
+    assert!(serde_json::to_value(Envelope::new(ApiEvent::Status(status))).is_err());
 }
 
 #[test]

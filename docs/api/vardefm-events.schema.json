@@ -33,10 +33,10 @@
         "level": { "description": "Speed level of the payload; absent if the burst has no codewords.", "$ref": "#/$defs/u8" },
         "ncw": { "description": "Codewords in the burst.", "$ref": "#/$defs/u8" },
         "cw_ok": { "description": "Codewords that decoded and passed their CRC.", "$ref": "#/$defs/u8" },
-        "snr_db": { "description": "The receiver's in-band SNR per symbol (Es/N0), in dB.", "type": "number" },
-        "peak_dbfs": { "description": "Peak audio level over the burst, in dBFS.", "type": "number" }
+        "snr_db": { "description": "The receiver's in-band SNR per symbol (Es/N0), in dB; absent if NaN or infinite.", "type": "number" },
+        "peak_dbfs": { "description": "Peak audio level over the burst, in dBFS; absent if NaN or infinite.", "type": "number" }
       },
-      "required": ["v", "type", "t", "t_end", "kind", "ncw", "cw_ok", "snr_db", "peak_dbfs"]
+      "required": ["v", "type", "t", "t_end", "kind", "ncw", "cw_ok"]
     },
     "VfmBurstTx": {
       "description": "A burst keyed up.",
@@ -51,10 +51,10 @@
         "bytes": { "description": "Payload bytes, resent bytes included.", "$ref": "#/$defs/u32" },
         "resent_bytes": { "description": "Payload bytes sent before.", "$ref": "#/$defs/u32" },
         "retry": { "description": "Consecutive retry number, 0 for a first attempt.", "$ref": "#/$defs/u32" },
-        "air_s": { "description": "Airtime, in seconds.", "type": "number" },
+        "air_s": { "description": "Airtime, in seconds; absent if NaN or infinite.", "type": "number" },
         "repeat": { "description": "A digipeater repeat of another station's burst.", "type": "boolean" }
       },
-      "required": ["v", "type", "t", "kind", "ncw", "bytes", "resent_bytes", "retry", "air_s", "repeat"]
+      "required": ["v", "type", "t", "kind", "ncw", "bytes", "resent_bytes", "retry", "repeat"]
     },
     "VfmBusy": {
       "description": "The channel turned busy or free.",

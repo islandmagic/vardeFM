@@ -7,12 +7,12 @@
 //! vardeFM's own messages are named `Vfm...` and described by `docs/api/vardefm-events.schema.json`.
 //! A client that does not know them skips them.
 //!
-//! Every float is written finite: NaN and infinity go out as 0, because JSON has no such numbers
-//! and serde_json would write `null`, which the schemas refuse. An optional field with no value
-//! is left out, never sent as `null`.
+//! An optional field with no value is left out, never sent as `null`. A measured float that is
+//! NaN or infinite is left out too, since JSON has no such numbers and 0 would pass for a
+//! reading; it reads back as NaN.
 
 use crate::waterfall::{self, Waterfall};
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 
 /// Version of the messages. It goes up only on a breaking change; a new field, message or
 /// enum value does not change it.
@@ -28,17 +28,12 @@ pub const FORMAT_WATERFALL_U8: u8 = 1;
 /// Server name and version, as sent in [`Hello`].
 pub const SERVER: &str = concat!("vardefm ", env!("CARGO_PKG_VERSION"));
 
-/// `x`, or 0 if it is NaN or infinite.
-fn finite(x: f32) -> f32 {
-    if x.is_finite() {
-        x
-    } else {
-        0.0
-    }
+fn not_finite(x: &f32) -> bool {
+    !x.is_finite()
 }
 
-fn write_finite<S: Serializer>(x: &f32, s: S) -> Result<S::Ok, S::Error> {
-    s.serialize_f32(finite(*x))
+fn nan() -> f32 {
+    f32::NAN
 }
 
 /// The API's name for a vardeFM mode (`narrow` or `wide`), as sent in [`Hello`] and [`Status`].
@@ -61,16 +56,12 @@ pub struct WaterfallFormat {
     /// Bins per row; bin `k` is at `k * bin_hz`.
     pub bins: u16,
     /// Bin spacing, in Hz.
-    #[serde(serialize_with = "write_finite")]
     pub bin_hz: f32,
     /// Level of value 0, in dBFS; a value `v` is `db_floor + v * db_step`.
-    #[serde(serialize_with = "write_finite")]
     pub db_floor: f32,
     /// Level per value step, in dB.
-    #[serde(serialize_with = "write_finite")]
     pub db_step: f32,
     /// Rows per second the server makes.
-    #[serde(serialize_with = "write_finite")]
     pub rows_per_s: f32,
 }
 
@@ -116,13 +107,13 @@ pub struct Status {
     /// Modem mode the server runs.
     pub mode: String,
     /// Time in the modem, as a percentage of the audio's duration.
-    #[serde(serialize_with = "write_finite")]
+    #[serde(default = "nan", skip_serializing_if = "not_finite")]
     pub cpu: f32,
     /// Time making waterfall rows, as a percentage of the audio's duration.
-    #[serde(serialize_with = "write_finite")]
+    #[serde(default = "nan", skip_serializing_if = "not_finite")]
     pub tap_cpu: f32,
     /// Time in the resampler, as a percentage of the audio's duration; 0 for a 48 kHz device.
-    #[serde(serialize_with = "write_finite")]
+    #[serde(default = "nan", skip_serializing_if = "not_finite")]
     pub resample_cpu: f32,
     /// Longest single step of the modem, in ms.
     pub longest_push_ms: u32,
@@ -158,8 +149,9 @@ pub enum LinkState {
     Connected,
     /// Ending the connection.
     Disconnecting,
-    /// A state added after this version, read from a newer server. Never sent.
-    #[serde(other)]
+    /// A state added after this version, read from a newer server. Never sent: serializing it
+    /// fails.
+    #[serde(other, skip_serializing)]
     Unknown,
 }
 
@@ -197,10 +189,10 @@ pub struct VfmBurstRx {
     /// Codewords that decoded and passed their CRC.
     pub cw_ok: u8,
     /// The receiver's in-band SNR per symbol (Es/N0), in dB.
-    #[serde(serialize_with = "write_finite")]
+    #[serde(default = "nan", skip_serializing_if = "not_finite")]
     pub snr_db: f32,
     /// Peak audio level over the burst, in dBFS.
-    #[serde(serialize_with = "write_finite")]
+    #[serde(default = "nan", skip_serializing_if = "not_finite")]
     pub peak_dbfs: f32,
 }
 
@@ -223,7 +215,7 @@ pub struct VfmBurstTx {
     /// Consecutive retry number, 0 for a first attempt.
     pub retry: u32,
     /// Airtime, in seconds.
-    #[serde(serialize_with = "write_finite")]
+    #[serde(default = "nan", skip_serializing_if = "not_finite")]
     pub air_s: f32,
     /// A digipeater repeat of another station's burst.
     pub repeat: bool,

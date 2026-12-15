@@ -202,7 +202,7 @@
           "minimum": 0
         },
         "cpu": {
-          "description": "Time in the modem, as a percentage of the audio's duration.",
+          "description": "Time in the modem, as a percentage of the audio's duration; absent if NaN or infinite.",
           "type": "number",
           "format": "float"
         },
@@ -245,7 +245,7 @@
           "minimum": 0
         },
         "resample_cpu": {
-          "description": "Time in the resampler, as a percentage of the audio's duration; 0 for a 48 kHz device.",
+          "description": "Time in the resampler, as a percentage of the audio's duration; 0 for a 48 kHz device; absent if NaN or infinite.",
           "type": "number",
           "format": "float"
         },
@@ -260,7 +260,7 @@
           "$ref": "#/$defs/WireTime"
         },
         "tap_cpu": {
-          "description": "Time making waterfall rows, as a percentage of the audio's duration.",
+          "description": "Time making waterfall rows, as a percentage of the audio's duration; absent if NaN or infinite.",
           "type": "number",
           "format": "float"
         }
@@ -268,9 +268,6 @@
       "required": [
         "t",
         "mode",
-        "cpu",
-        "tap_cpu",
-        "resample_cpu",
         "longest_push_ms",
         "overruns",
         "dropped_frames",

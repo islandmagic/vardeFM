@@ -13,10 +13,10 @@ Text frames carry one JSON message each. The schemas describe them:
 | `status.schema.json` | The answer to `GET /v1/status`. |
 | `vardefm-events.schema.json` | vardeFM's own messages, whose `type` starts with `Vfm`. |
 
-Floats are always finite: NaN and infinity are sent as 0.
 Times are samples at 48 kHz on the receive clock, counted from the start of the radio.
 
 An optional field with no value is left out; it is never `null`.
+A measured float that is NaN or infinite is left out too, rather than sent as a number that would pass for a reading.
 
 ## Compatibility
 
