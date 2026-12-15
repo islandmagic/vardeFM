@@ -211,6 +211,36 @@ pub struct LinkStats {
     pub codewords_failed: u64,
 }
 
+/// Where the link stands, for monitoring.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LinkState {
+    /// Not listening and not connected.
+    #[default]
+    Idle,
+    /// Not connected, but answers connect requests.
+    Listening,
+    /// Calling a peer.
+    Connecting,
+    /// Connected to a peer.
+    Connected,
+    /// Connected, but closing: sending what is queued, then the disconnect. After an
+    /// abort, the host has been told the link is down while the disconnect still goes out.
+    Disconnecting,
+}
+
+/// A snapshot of the link for monitoring (see [`Link::view`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkView {
+    pub state: LinkState,
+    /// The peer's call sign: the station called while connecting, then the remote end.
+    pub peer: Option<String>,
+    /// Level of our transmissions (the one the peer asked for), while a session exists.
+    pub level: Option<u8>,
+    /// Bytes from the host the peer's cumulative ack has not yet covered, as in BUFFER:
+    /// bytes acked out of order still count.
+    pub tx_queued: u64,
+}
+
 /// The digipeaters of a session, in order from the calling station.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Route {
@@ -490,15 +520,41 @@ impl Link {
         matches!(self.state, State::Idle)
     }
 
+    /// Where the link stands, its peer, level and queue. A CONNECT waiting for an
+    /// aborted session's Disc exchange to end does not show: the view is that of the
+    /// aborted session until then.
+    pub fn view(&self) -> LinkView {
+        match &self.state {
+            State::Idle => LinkView {
+                state: if self.listen { LinkState::Listening } else { LinkState::Idle },
+                ..LinkView::default()
+            },
+            State::Connecting { target, .. } => {
+                LinkView { state: LinkState::Connecting, peer: Some(target.clone()), ..LinkView::default() }
+            }
+            State::Connected(s) if s.closing.is_none() => self.session_view(LinkState::Connected, s),
+            State::Connected(s) | State::Aborting(s) => self.session_view(LinkState::Disconnecting, s),
+        }
+    }
+
+    fn session_view(&self, state: LinkState, s: &Session) -> LinkView {
+        LinkView { state, peer: Some(s.remote.clone()), level: Some(s.peer_level), tx_queued: self.tx_queued() as u64 }
+    }
+
+    /// What BUFFER reports: host bytes the peer's cumulative ack has not covered.
+    fn tx_queued(&self) -> usize {
+        match &self.state {
+            State::Connected(s) => s.tx_buf.len(),
+            _ => 0,
+        }
+    }
+
     pub fn last_tx(&self) -> &TxInfo {
         &self.last_tx
     }
 
     pub fn take_events(&mut self) -> Vec<LinkEvent> {
-        let buf = match &self.state {
-            State::Connected(s) => s.tx_buf.len(),
-            _ => 0,
-        };
+        let buf = self.tx_queued();
         // Take the flag first: behind `||` it would stay set when the length changed,
         // and the next call would send a second report with nothing new.
         let forced = std::mem::take(&mut self.force_buffer);
