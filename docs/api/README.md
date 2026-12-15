@@ -13,9 +13,21 @@ Text frames carry one JSON message each. The schemas describe them:
 | `status.schema.json` | The answer to `GET /v1/status`. |
 | `vardefm-events.schema.json` | vardeFM's own messages, whose `type` starts with `Vfm`. |
 
-A client skips any message whose `type` it does not know.
 Floats are always finite: NaN and infinity are sent as 0.
 Times are samples at 48 kHz on the receive clock, counted from the start of the radio.
+
+An optional field with no value is left out; it is never `null`.
+
+## Compatibility
+
+The version `v` goes up only on a breaking change.
+Within a version the server may add messages, fields and enum values, so a client must:
+
+- skip any message whose `type` it does not know,
+- ignore any field it does not know,
+- accept any string in an enum field such as `LinkStatus.state`, and treat a value it does not know as unknown.
+
+The schemas accept unknown fields and enum values; a message of unknown `type` fails them.
 
 ## Binary frames
 

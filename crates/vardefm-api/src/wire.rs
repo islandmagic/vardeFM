@@ -8,13 +8,14 @@
 //! A client that does not know them skips them.
 //!
 //! Every float is written finite: NaN and infinity go out as 0, because JSON has no such numbers
-//! and serde_json would write `null`, which the schemas refuse.
+//! and serde_json would write `null`, which the schemas refuse. An optional field with no value
+//! is left out, never sent as `null`.
 
 use crate::waterfall::{self, Waterfall};
 use serde::{Deserialize, Serialize, Serializer};
 
-/// Version of the messages. It goes up only on a breaking change; a new field
-/// or message does not change it.
+/// Version of the messages. It goes up only on a breaking change; a new field, message or
+/// enum value does not change it.
 pub const API_VERSION: u16 = 1;
 
 /// Stream id of waterfall rows in a [`StreamHeader`].
@@ -129,12 +130,6 @@ pub struct Status {
     pub overruns: u64,
     /// Samples in those chunks.
     pub dropped_frames: u64,
-    /// Overruns the audio backend reported.
-    pub device_xruns: u64,
-    /// Frames those overruns lost, estimated.
-    pub xrun_frames: u64,
-    /// Other audio backend errors.
-    pub device_errors: u64,
     /// Discontinuities in the audio.
     pub gaps: u64,
     /// Events dropped between the radio loop and the server.
@@ -143,9 +138,6 @@ pub struct Status {
     pub rows_dropped: u64,
     /// Waterfall rows dropped because a client was slow, over all clients.
     pub client_rows_dropped: u64,
-    /// Scheduling of the audio backend's capture thread.
-    #[serde(default)]
-    pub capture_priority: CallbackPriority,
     /// The ARQ session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<LinkStatus>,
@@ -166,6 +158,9 @@ pub enum LinkState {
     Connected,
     /// Ending the connection.
     Disconnecting,
+    /// A state added after this version, read from a newer server. Never sent.
+    #[serde(other)]
+    Unknown,
 }
 
 /// A snapshot of an ARQ session.
@@ -173,29 +168,16 @@ pub enum LinkState {
 pub struct LinkStatus {
     /// Where the session stands.
     pub state: LinkState,
-    /// The peer's call sign, once known.
+    /// The peer's call sign; absent until known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peer: Option<String>,
-    /// Level of our transmissions, while connected.
+    /// Level of our transmissions; absent unless connected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<u8>,
     /// Bytes from the host not yet acknowledged by the peer.
     pub tx_queued: u64,
     /// Bytes from the peer not yet read by the host.
     pub rx_queued: u64,
-}
-
-/// Scheduling of an audio backend's callback thread.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CallbackPriority {
-    /// Not seen yet, or not measured. vardeFM does not measure it.
-    #[default]
-    Unknown,
-    /// Real-time.
-    Realtime,
-    /// Promotion was refused.
-    Denied,
-    /// A normal time-sharing thread.
-    Normal,
 }
 
 /// A burst the receiver decoded the header of (`VfmBurstRx`).

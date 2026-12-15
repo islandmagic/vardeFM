@@ -25,17 +25,18 @@ fn shared_events() -> Vec<ApiEvent> {
             longest_push_ms: 53,
             overruns: 1,
             dropped_frames: 2,
-            device_xruns: 3,
-            xrun_frames: 4,
-            device_errors: 5,
             gaps: 6,
             events_dropped: 7,
             rows_dropped: 8,
             client_rows_dropped: 9,
-            capture_priority: CallbackPriority::Realtime,
             link: None,
         }),
         ApiEvent::Status(status_with_link()),
+        ApiEvent::Status(Status {
+            mode: mode_name("wide"),
+            link: Some(LinkStatus { state: LinkState::Listening, ..LinkStatus::default() }),
+            ..Status::default()
+        }),
         ApiEvent::Gap { t: WireTime(7) },
         ApiEvent::Warning { code: "rx_level".to_owned(), text: "received burst peaks at -0.1 dBFS".to_owned() },
     ]
@@ -312,9 +313,9 @@ fn every_key_sent_is_one_the_schemas_name() {
 
     // The check sees a misspelt key, here and nested.
     let mut bad = wire(ApiEvent::Status(status_with_link()));
-    bad["capture_prio"] = json!("unknown");
+    bad["gap_count"] = json!(1);
     bad["link"]["peer_call"] = json!("LA2BBB-1");
-    assert_eq!(unknown_keys(&bad, SHARED_ENVELOPE), ["/capture_prio", "/link/peer_call"]);
+    assert_eq!(unknown_keys(&bad, SHARED_ENVELOPE), ["/gap_count", "/link/peer_call"]);
     assert!(validator(SHARED_ENVELOPE).is_valid(&bad), "validation alone lets it through");
 }
 
@@ -330,4 +331,59 @@ fn status_with_link() -> Status {
         }),
         ..Status::default()
     }
+}
+
+/// Paths of the `null`s in `value`.
+fn nulls(value: &Value, path: &str, out: &mut Vec<String>) {
+    match value {
+        Value::Null => out.push(path.to_owned()),
+        Value::Object(map) => map.iter().for_each(|(k, v)| nulls(v, &format!("{path}/{k}"), out)),
+        Value::Array(items) => items.iter().enumerate().for_each(|(i, v)| nulls(v, &format!("{path}/{i}"), out)),
+        _ => {}
+    }
+}
+
+#[test]
+fn an_empty_optional_field_is_left_out_never_null() {
+    let mut found = Vec::new();
+    for event in shared_events().into_iter().chain(vfm_events()) {
+        nulls(&wire(event), "", &mut found);
+    }
+    assert_eq!(found, Vec::<String>::new());
+
+    let json = wire(ApiEvent::Status(Status {
+        link: Some(LinkStatus { state: LinkState::Connecting, ..LinkStatus::default() }),
+        ..Status::default()
+    }));
+    assert_eq!(json["link"], json!({"state": "connecting", "tx_queued": 0, "rx_queued": 0}));
+    assert!(wire(ApiEvent::Status(Status::default())).get("link").is_none());
+
+    let shared = validator(SHARED_ENVELOPE);
+    let mut null_peer = json.clone();
+    null_peer["link"]["peer"] = Value::Null;
+    let mut null_link = json;
+    null_link["link"] = Value::Null;
+    for bad in [null_peer, null_link] {
+        assert!(!shared.is_valid(&bad), "{bad}");
+    }
+}
+
+#[test]
+fn an_enum_value_added_later_is_accepted_and_read_as_unknown() {
+    let mut json = wire(ApiEvent::Status(status_with_link()));
+    json["link"]["state"] = json!("reconnecting");
+    assert!(validator(SHARED_ENVELOPE).is_valid(&json), "{json}");
+    let ApiEvent::Status(status) = serde_json::from_value::<Envelope>(json).unwrap().event else {
+        panic!("not a Status");
+    };
+    assert_eq!(status.link.unwrap().state, LinkState::Unknown);
+
+    let mut snapshot = serde_json::to_value(StatusSnapshot::new(status_with_link(), [])).unwrap();
+    snapshot["status"]["link"]["state"] = json!("reconnecting");
+    assert!(validator(SHARED_STATUS).is_valid(&snapshot), "{snapshot}");
+
+    // Open to new strings, not to anything.
+    let mut wrong_type = wire(ApiEvent::Status(status_with_link()));
+    wrong_type["link"]["state"] = json!(3);
+    assert!(!validator(SHARED_ENVELOPE).is_valid(&wrong_type));
 }

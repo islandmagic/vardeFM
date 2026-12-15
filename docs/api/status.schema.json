@@ -110,31 +110,6 @@
         }
       ]
     },
-    "CallbackPriority": {
-      "description": "Scheduling of the audio backend's capture thread.",
-      "oneOf": [
-        {
-          "description": "Not seen yet, or not measured.",
-          "type": "string",
-          "const": "unknown"
-        },
-        {
-          "description": "Real-time.",
-          "type": "string",
-          "const": "realtime"
-        },
-        {
-          "description": "Promotion to real-time was refused.",
-          "type": "string",
-          "const": "denied"
-        },
-        {
-          "description": "A normal time-sharing thread.",
-          "type": "string",
-          "const": "normal"
-        }
-      ]
-    },
     "Hello": {
       "description": "First message on a stream.",
       "type": "object",
@@ -185,6 +160,19 @@
           "description": "Ending the connection.",
           "type": "string",
           "const": "disconnecting"
+        },
+        {
+          "description": "A value added after this version. Clients must accept it.",
+          "type": "string",
+          "not": {
+            "enum": [
+              "idle",
+              "listening",
+              "connecting",
+              "connected",
+              "disconnecting"
+            ]
+          }
         }
       ]
     },
@@ -193,21 +181,15 @@
       "type": "object",
       "properties": {
         "level": {
-          "description": "Level of our transmissions, while connected.",
-          "type": [
-            "integer",
-            "null"
-          ],
+          "description": "Level of our transmissions; absent unless connected.",
+          "type": "integer",
           "format": "uint8",
           "maximum": 255,
           "minimum": 0
         },
         "peer": {
-          "description": "The peer's call sign, once known.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "The peer's call sign; absent until known.",
+          "type": "string"
         },
         "rx_queued": {
           "description": "Bytes from the peer not yet read by the host.",
@@ -236,11 +218,6 @@
       "description": "Monitor counters. Those that count since the start only ever grow.",
       "type": "object",
       "properties": {
-        "capture_priority": {
-          "description": "Scheduling of the audio backend's capture thread; `unknown` when not measured.",
-          "$ref": "#/$defs/CallbackPriority",
-          "default": "unknown"
-        },
         "client_rows_dropped": {
           "description": "Waterfall rows dropped because a client was slow, over all clients.",
           "type": "integer",
@@ -251,18 +228,6 @@
           "description": "Time in the modem, as a percentage of the audio's duration.",
           "type": "number",
           "format": "float"
-        },
-        "device_errors": {
-          "description": "Other audio backend errors.",
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "device_xruns": {
-          "description": "Overruns the audio backend reported.",
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
         },
         "dropped_frames": {
           "description": "Samples in those chunks.",
@@ -284,14 +249,7 @@
         },
         "link": {
           "description": "The ARQ session.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/LinkStatus"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/LinkStatus"
         },
         "longest_push_ms": {
           "description": "Longest single step of the modem, in ms.",
@@ -328,12 +286,6 @@
           "description": "Time making waterfall rows, as a percentage of the audio's duration.",
           "type": "number",
           "format": "float"
-        },
-        "xrun_frames": {
-          "description": "Frames those overruns lost, estimated.",
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
         }
       },
       "required": [
@@ -345,9 +297,6 @@
         "longest_push_ms",
         "overruns",
         "dropped_frames",
-        "device_xruns",
-        "xrun_frames",
-        "device_errors",
         "gaps",
         "events_dropped",
         "rows_dropped",
